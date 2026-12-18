@@ -208,9 +208,18 @@ public partial class EditorWindow : Window
             AnnotationCanvas.Width = _loadedBitmap.PixelWidth;
             AnnotationCanvas.Height = _loadedBitmap.PixelHeight;
 
+            BaseImage.InvalidateMeasure();
+            AnnotationSurface.InvalidateMeasure();
+            AnnotationSurface.InvalidateArrange();
+            (AnnotationSurface.Parent as UIElement)?.InvalidateMeasure();
+
             ClearAnnotationCanvas();
             LoadPersistedAnnotationsForCurrentFile();
-            Dispatcher.InvokeAsync(ZoomToFit, DispatcherPriority.Loaded);
+            Dispatcher.InvokeAsync(() =>
+            {
+                ImageScrollViewer.UpdateLayout();
+                ZoomToFit();
+            }, DispatcherPriority.Loaded);
             StatusText.Text = $"{item.FileName}  •  {_loadedBitmap.PixelWidth} × {_loadedBitmap.PixelHeight} px";
         }
         else
@@ -1698,6 +1707,11 @@ public partial class EditorWindow : Window
         AnnotationCanvas.Width = _loadedBitmap.PixelWidth;
         AnnotationCanvas.Height = _loadedBitmap.PixelHeight;
 
+        BaseImage.InvalidateMeasure();
+        AnnotationSurface.InvalidateMeasure();
+        AnnotationSurface.InvalidateArrange();
+        (AnnotationSurface.Parent as UIElement)?.InvalidateMeasure();
+
         if (shiftX != 0 || shiftY != 0)
         {
             foreach (UIElement child in AnnotationCanvas.Children)
@@ -1750,6 +1764,10 @@ public partial class EditorWindow : Window
             rtb.Render(AnnotationSurface);
 
             AnnotationSurface.LayoutTransform = originalTransform;
+            AnnotationSurface.InvalidateMeasure();
+            AnnotationSurface.InvalidateArrange();
+            (AnnotationSurface.Parent as UIElement)?.InvalidateMeasure();
+            ImageScrollViewer.InvalidateScrollInfo();
             AnnotationSurface.UpdateLayout();
             return rtb;
         }
