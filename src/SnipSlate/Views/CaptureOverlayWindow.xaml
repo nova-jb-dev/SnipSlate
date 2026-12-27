@@ -8,110 +8,257 @@
         ResizeMode="NoResize"
         FontFamily="Segoe UI"
         Cursor="Cross">
+    <Window.Resources>
+        <!-- Always-dark overlay button styles (matches Capture.dc.html) -->
+        <Style x:Key="OverlayGhostButtonStyle" TargetType="Button">
+            <Setter Property="FontFamily" Value="Segoe UI"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="Padding" Value="14,0"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#FFE8EEF7"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="RootBorder"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="7"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="RootBorder" Property="Background" Value="#FF28314A"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="RootBorder" Property="Background" Value="#FF37425A"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="OverlayPrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource OverlayGhostButtonStyle}">
+            <Setter Property="Background" Value="#FF6EA8FE"/>
+            <Setter Property="Foreground" Value="#FF0A0D14"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="RootBorder"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="7"
+                                SnapsToDevicePixels="True">
+                            <Grid>
+                                <Border x:Name="HoverOverlay"
+                                        CornerRadius="7"
+                                        Background="#FFFFFFFF"
+                                        Opacity="0"
+                                        IsHitTestVisible="False"/>
+                                <ContentPresenter Margin="{TemplateBinding Padding}"
+                                                  HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="HoverOverlay" Property="Opacity" Value="0.14"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="HoverOverlay" Property="Opacity" Value="0.24"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="KeycapBadgeStyle" TargetType="Border">
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="4"/>
+            <Setter Property="Padding" Value="6,1"/>
+            <Setter Property="Margin" Value="8,0,0,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+    </Window.Resources>
+
     <Grid x:Name="RootGrid">
         <!-- Frozen desktop snapshot -->
-        <Image x:Name="FrozenScreenImage" Stretch="Fill" />
+        <Image x:Name="FrozenScreenImage" Stretch="Fill"/>
 
-        <!-- Dimmed backdrop outside selection -->
-        <Path x:Name="DimMaskPath" Fill="#88000000" IsHitTestVisible="False" />
+        <!-- Dimmed backdrop outside selection (always dark) -->
+        <Path x:Name="DimMaskPath" Fill="#800A0D14" IsHitTestVisible="False"/>
 
-        <!-- Hover window highlight (for right-click snapping preview) -->
+        <!-- Interactive overlay canvas -->
         <Canvas x:Name="OverlayCanvas" Background="Transparent"
                 MouseLeftButtonDown="OverlayCanvas_MouseLeftButtonDown"
                 MouseMove="OverlayCanvas_MouseMove"
                 MouseLeftButtonUp="OverlayCanvas_MouseLeftButtonUp"
                 MouseRightButtonDown="OverlayCanvas_MouseRightButtonDown">
 
+            <!-- Hover window highlight (for right-click snapping preview) -->
             <Rectangle x:Name="HoverWindowRect"
                        Visibility="Collapsed"
-                       Stroke="#8038BDF8"
+                       Stroke="#996EA8FE"
                        StrokeThickness="2"
                        StrokeDashArray="4 4"
-                       Fill="#1538BDF8"
+                       Fill="#186EA8FE"
                        IsHitTestVisible="False"/>
 
-            <!-- Selected region checkerboard border -->
+            <!-- High-contrast outer 1 px hairline so the 1 px accent line stays visible on both black and white -->
+            <Rectangle x:Name="SelectionContrastRect"
+                       Visibility="Collapsed"
+                       Stroke="#B80A0D14"
+                       StrokeThickness="1"
+                       IsHitTestVisible="False"
+                       SnapsToDevicePixels="True"/>
+
+            <!-- 1 px selection line -->
             <Rectangle x:Name="SelectionBorderRect"
                        Visibility="Collapsed"
-                       StrokeThickness="3"
-                       IsHitTestVisible="False"/>
+                       Stroke="#FF6EA8FE"
+                       StrokeThickness="1"
+                       IsHitTestVisible="False"
+                       SnapsToDevicePixels="True"/>
 
-            <!-- Dimension readout pill -->
+            <!-- Accent corner brackets (5 thick, 26 long, positioned outside selection) -->
+            <Border x:Name="TopLeftCorner"
+                    Visibility="Collapsed"
+                    Width="26" Height="26"
+                    BorderBrush="#FF6EA8FE"
+                    BorderThickness="5,5,0,0"
+                    IsHitTestVisible="False"
+                    SnapsToDevicePixels="True"/>
+            <Border x:Name="BottomRightCorner"
+                    Visibility="Collapsed"
+                    Width="26" Height="26"
+                    BorderBrush="#FF6EA8FE"
+                    BorderThickness="0,0,5,5"
+                    IsHitTestVisible="False"
+                    SnapsToDevicePixels="True"/>
+
+            <!-- Dimension readout pill (always dark) -->
             <Border x:Name="DimensionBadge"
                     Visibility="Collapsed"
-                    Background="#DD111827"
-                    BorderBrush="#FF4B5563"
-                    BorderThickness="1"
-                    CornerRadius="4"
-                    Padding="8,3"
+                    Background="#FF111725"
+                    CornerRadius="5"
+                    Padding="10,4"
                     IsHitTestVisible="False">
                 <TextBlock x:Name="DimensionText"
-                           Foreground="White"
-                           FontSize="12"
-                           FontFamily="Consolas"
+                           Foreground="#FFE8EEF7"
+                           FontSize="14"
                            FontWeight="SemiBold"/>
             </Border>
 
-            <!-- Top hint banner -->
+            <!-- Top hint banner (shown while aiming, hidden once a selection exists) -->
             <Border x:Name="HintBanner"
-                    Background="#DD111827"
-                    BorderBrush="#FF374151"
-                    BorderThickness="1"
+                    Background="#FF111725"
                     CornerRadius="8"
-                    Padding="14,7"
-                    Canvas.Top="16">
+                    Padding="18,9"
+                    Canvas.Top="16"
+                    IsHitTestVisible="False">
                 <TextBlock x:Name="HintText"
-                           Foreground="#FFF3F4F6"
-                           FontSize="12.5"
-                           Text="Photo Mode • Drag to select • Right-click window to snap • Press Q for all screens • Esc to cancel"/>
+                           Foreground="#FFE8EEF7"
+                           FontSize="14"
+                           Text="Drag over what you want. Right-click a window to pick all of it, or press Q for every screen."/>
             </Border>
 
-            <!-- Action toolbar after a region/window is selected -->
+            <!-- Unified always-dark action bar (Photo, Scroll, Video, Cancel) -->
             <Border x:Name="SelectionActionBar"
                     Visibility="Collapsed"
-                    Background="#EE18181B"
-                    BorderBrush="#FF3F3F46"
+                    Background="#FF111725"
+                    BorderBrush="#FF37425A"
                     BorderThickness="1"
-                    CornerRadius="8"
-                    Padding="8,6">
-                <StackPanel Orientation="Horizontal">
-                    <Button x:Name="ConfirmCaptureBtn"
-                            Content="Capture (Enter)"
-                            Click="ConfirmCaptureBtn_Click"
-                            Background="#FF2563EB"
-                            Foreground="White"
-                            BorderThickness="0"
-                            Padding="12,5"
-                            Margin="0,0,6,0"
-                            FontWeight="SemiBold"
-                            Cursor="Hand"/>
+                    CornerRadius="12"
+                    Padding="6"
+                    AutomationProperties.Name="Capture actions">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="CaptureBtn"
+                            Click="CaptureBtn_Click"
+                            Style="{StaticResource OverlayPrimaryButtonStyle}"
+                            Margin="0,0,4,0"
+                            AutomationProperties.Name="Capture"
+                            ToolTip="Capture selected area">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="Capture" VerticalAlignment="Center"/>
+                            <Border x:Name="CaptureEnterBadge"
+                                    Style="{StaticResource KeycapBadgeStyle}"
+                                    BorderBrush="#FF0A0D14">
+                                <TextBlock Text="Enter" FontSize="12" FontWeight="Normal" Foreground="#FF0A0D14"/>
+                            </Border>
+                        </StackPanel>
+                    </Button>
+
                     <Button x:Name="ScrollCaptureBtn"
-                            Content="Scroll Capture"
                             Click="ScrollCaptureBtn_Click"
-                            Background="#FF059669"
-                            Foreground="White"
-                            BorderThickness="0"
-                            Padding="12,5"
-                            Margin="0,0,6,0"
-                            FontWeight="SemiBold"
-                            Cursor="Hand"/>
-                    <Button x:Name="ReselectBtn"
-                            Content="Reselect"
-                            Click="ReselectBtn_Click"
-                            Background="#FF3F3F46"
-                            Foreground="White"
-                            BorderThickness="0"
-                            Padding="10,5"
-                            Margin="0,0,6,0"
-                            Cursor="Hand"/>
+                            Style="{StaticResource OverlayGhostButtonStyle}"
+                            Margin="0,0,4,0"
+                            AutomationProperties.Name="Scroll the page"
+                            ToolTip="Scroll and stitch a long page">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Viewbox Width="18" Height="18" Margin="0,0,8,0">
+                                <Canvas Width="20" Height="20">
+                                    <Path Data="{StaticResource IconScroll}"
+                                          Stroke="#FFE8EEF7"
+                                          StrokeThickness="1.6"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"
+                                          StrokeLineJoin="Round"
+                                          Fill="Transparent"/>
+                                </Canvas>
+                            </Viewbox>
+                            <TextBlock Text="Scroll the page" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+
+                    <Button x:Name="RecordVideoBtn"
+                            Click="RecordVideoBtn_Click"
+                            Style="{StaticResource OverlayGhostButtonStyle}"
+                            Margin="0,0,4,0"
+                            AutomationProperties.Name="Record video"
+                            ToolTip="Record video of selected area">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse x:Name="RecordVideoDot"
+                                     Width="12" Height="12"
+                                     Fill="#FFFF6B5E"
+                                     Margin="0,0,8,0"
+                                     VerticalAlignment="Center"/>
+                            <TextBlock Text="Record video" VerticalAlignment="Center"/>
+                            <Border x:Name="RecordEnterBadge"
+                                    Style="{StaticResource KeycapBadgeStyle}"
+                                    BorderBrush="#FF0A0D14"
+                                    Visibility="Collapsed">
+                                <TextBlock Text="Enter" FontSize="12" FontWeight="Normal" Foreground="#FF0A0D14"/>
+                            </Border>
+                        </StackPanel>
+                    </Button>
+
                     <Button x:Name="CancelBtn"
-                            Content="Cancel (Esc)"
                             Click="CancelBtn_Click"
-                            Background="#FF27272A"
-                            Foreground="#FFD4D4D8"
-                            BorderThickness="0"
-                            Padding="10,5"
-                            Cursor="Hand"/>
+                            Style="{StaticResource OverlayGhostButtonStyle}"
+                            Foreground="#FFA9B5C8"
+                            AutomationProperties.Name="Cancel"
+                            ToolTip="Cancel capture (Esc)">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="Cancel" VerticalAlignment="Center"/>
+                            <Border Style="{StaticResource KeycapBadgeStyle}"
+                                    BorderBrush="#FFA9B5C8">
+                                <TextBlock Text="Esc" FontSize="12" FontWeight="Normal" Foreground="#FFA9B5C8"/>
+                            </Border>
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
             </Border>
         </Canvas>

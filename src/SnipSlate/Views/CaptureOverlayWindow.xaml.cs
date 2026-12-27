@@ -10,6 +10,7 @@ using CaptureMode = SnipSlate.Models.CaptureMode;
 using MouseEventArgs = System.Windows.Input.MouseEventArgs;
 using Point = System.Windows.Point;
 using Rectangle = System.Drawing.Rectangle;
+using SolidColorBrush = System.Windows.Media.SolidColorBrush;
 
 namespace SnipSlate.Views;
 
@@ -23,6 +24,9 @@ public enum OverlayOutcome
 
 public partial class CaptureOverlayWindow : Window
 {
+    private static readonly SolidColorBrush AimDimBrush = new(System.Windows.Media.Color.FromArgb(0x80, 0x0A, 0x0D, 0x14));
+    private static readonly SolidColorBrush SelectedDimBrush = new(System.Windows.Media.Color.FromArgb(0xA8, 0x0A, 0x0D, 0x14));
+
     private readonly CaptureMode _mode;
     private readonly string _fullScreenKeyName;
     private readonly bool _enableScrollCapture;
@@ -39,40 +43,70 @@ public partial class CaptureOverlayWindow : Window
     public Rectangle SelectedPixelRegion { get; private set; }
     public Bitmap? CapturedPhotoBitmap { get; private set; }
 
+    internal string HintTextForTesting => HintText.Text;
+    internal bool IsCapturePrimaryForTesting => ReferenceEquals(CaptureBtn.Style, FindResource("OverlayPrimaryButtonStyle"));
+    internal bool IsRecordPrimaryForTesting => ReferenceEquals(RecordVideoBtn.Style, FindResource("OverlayPrimaryButtonStyle"));
+    internal bool IsActionBarVisibleForTesting => SelectionActionBar.Visibility == Visibility.Visible;
+
     public CaptureOverlayWindow(CaptureMode mode, string fullScreenKeyName, bool enableScrollCapture = true)
+        : this(
+            mode,
+            fullScreenKeyName,
+            enableScrollCapture,
+            Win32Native.GetVirtualScreenBounds(),
+            Win32Native.EnumerateVisibleWindows(),
+            frozenDesktopBitmap: null)
+    {
+    }
+
+    internal CaptureOverlayWindow(
+        CaptureMode mode,
+        string fullScreenKeyName,
+        bool enableScrollCapture,
+        Rectangle virtualPixelBounds,
+        List<WindowRectInfo> visibleWindows,
+        Bitmap? frozenDesktopBitmap)
     {
         InitializeComponent();
 
         _mode = mode;
         _fullScreenKeyName = string.IsNullOrWhiteSpace(fullScreenKeyName) ? "Q" : fullScreenKeyName.ToUpperInvariant();
         _enableScrollCapture = enableScrollCapture;
-        _virtualPixelBounds = Win32Native.GetVirtualScreenBounds();
-        _visibleWindows = Win32Native.EnumerateVisibleWindows();
-        _frozenDesktopBitmap = Win32Native.CaptureScreenRegion(_virtualPixelBounds);
+        _virtualPixelBounds = virtualPixelBounds;
+        _visibleWindows = visibleWindows;
+        _frozenDesktopBitmap = frozenDesktopBitmap ?? Win32Native.CaptureScreenRegion(_virtualPixelBounds);
 
         FrozenScreenImage.Source = ImageHelpers.ToBitmapSource(_frozenDesktopBitmap);
-        SelectionBorderRect.Stroke = ImageHelpers.CreateCheckerboardBorderBrush(4);
+        HintText.Text = $"Drag over what you want. Right-click a window to pick all of it, or press {_fullScreenKeyName} for every screen.";
 
-        if (_mode == CaptureMode.Video)
-        {
-            HintText.Text = $"Video Mode • Drag to select • Right-click window to snap • Press {_fullScreenKeyName} for all screens • Esc to cancel";
-            ConfirmCaptureBtn.Content = "Use Area for Video (Enter)";
-            ConfirmCaptureBtn.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(220, 38, 38));
-            ScrollCaptureBtn.Visibility = Visibility.Collapsed;
-        }
-        else if (!_enableScrollCapture)
-        {
-            HintText.Text = $"Photo Mode • Drag to capture • Right-click window to snap & capture • Press {_fullScreenKeyName} for all screens • Esc to cancel";
-            ScrollCaptureBtn.Visibility = Visibility.Collapsed;
-        }
-        else
-        {
-            HintText.Text = $"Photo Mode • Drag to select • Right-click window to snap • Press {_fullScreenKeyName} for all screens • Esc to cancel";
-        }
+        ConfigurePrimaryActionForMode();
 
         Loaded += OnLoaded;
         KeyDown += OnKeyDown;
         Closed += (_, _) => _frozenDesktopBitmap.Dispose();
+    }
+
+    private void ConfigurePrimaryActionForMode()
+    {
+        var primaryStyle = (Style)FindResource("OverlayPrimaryButtonStyle");
+        var ghostStyle = (Style)FindResource("OverlayGhostButtonStyle");
+
+        if (_mode == CaptureMode.Video)
+        {
+            CaptureBtn.Style = ghostStyle;
+            CaptureEnterBadge.Visibility = Visibility.Collapsed;
+
+            RecordVideoBtn.Style = primaryStyle;
+            RecordEnterBadge.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            CaptureBtn.Style = primaryStyle;
+            CaptureEnterBadge.Visibility = Visibility.Visible;
+
+            RecordVideoBtn.Style = ghostStyle;
+            RecordEnterBadge.Visibility = Visibility.Collapsed;
+        }
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -99,44 +133,66 @@ public partial class CaptureOverlayWindow : Window
 
     private void OnKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        if (e.Key == Key.Escape)
+        HandleKeyForTesting(e.Key);
+    }
+
+    internal void HandleKeyForTesting(Key key)
+    {
+        if (key == Key.Escape)
         {
             Outcome = OverlayOutcome.Cancelled;
-            DialogResult = false;
-            Close();
+            TryFinishDialog(false);
             return;
         }
 
-        if (e.Key == Key.Enter && _hasSelection)
+        if (key == Key.Enter && _hasSelection)
         {
-            ConfirmSelection();
+            ConfirmDefaultAction();
             return;
         }
 
-        if (Enum.TryParse<Key>(_fullScreenKeyName, true, out var fullKey) && e.Key == fullKey)
+        if (Enum.TryParse<Key>(_fullScreenKeyName, true, out var fullKey) && key == fullKey)
         {
             SelectFullVirtualScreen();
         }
     }
 
+    internal void SetSelectionForTesting(Rect dipRect)
+    {
+        _hasSelection = true;
+        _selectionDip = dipRect;
+        SelectedPixelRegion = DipRectToPixelRect(dipRect);
+        UpdateMaskAndVisuals(dipRect);
+        if (_mode == CaptureMode.Photo && !_enableScrollCapture)
+        {
+            CaptureSelectedPhoto();
+            return;
+        }
+        ShowSelectionActionBar();
+    }
+
+    internal void ClickRecordVideoForTesting() => RecordVideoBtn_Click(this, new RoutedEventArgs());
+    internal void ClickCaptureForTesting() => CaptureBtn_Click(this, new RoutedEventArgs());
+    internal void ClickScrollForTesting() => ScrollCaptureBtn_Click(this, new RoutedEventArgs());
+
     private void SelectFullVirtualScreen()
     {
         _hasSelection = true;
-        _selectionDip = new Rect(0, 0, OverlayCanvas.ActualWidth, OverlayCanvas.ActualHeight);
+        double cw = OverlayCanvas.ActualWidth > 0 ? OverlayCanvas.ActualWidth : Width;
+        double ch = OverlayCanvas.ActualHeight > 0 ? OverlayCanvas.ActualHeight : Height;
+        _selectionDip = new Rect(0, 0, cw, ch);
         SelectedPixelRegion = _virtualPixelBounds;
 
-        if (_mode == CaptureMode.Photo)
+        if (_mode == CaptureMode.Photo && !_enableScrollCapture)
         {
             CapturedPhotoBitmap = (Bitmap)_frozenDesktopBitmap.Clone();
             Outcome = OverlayOutcome.PhotoCaptured;
-            DialogResult = true;
-            Close();
+            TryFinishDialog(true);
+            return;
         }
-        else
-        {
-            UpdateMaskAndVisuals(_selectionDip);
-            ShowSelectionActionBar();
-        }
+
+        UpdateMaskAndVisuals(_selectionDip);
+        ShowSelectionActionBar();
     }
 
     private void OverlayCanvas_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -179,7 +235,7 @@ public partial class CaptureOverlayWindow : Window
         _isDragging = false;
         OverlayCanvas.ReleaseMouseCapture();
 
-        if (_selectionDip.Width < 8 || _selectionDip.Height < 8)
+        if (_selectionDip.Width < 12 || _selectionDip.Height < 12)
         {
             _selectionDip = Rect.Empty;
             _hasSelection = false;
@@ -191,7 +247,7 @@ public partial class CaptureOverlayWindow : Window
         SelectedPixelRegion = DipRectToPixelRect(_selectionDip);
         if (_mode == CaptureMode.Photo && !_enableScrollCapture)
         {
-            ConfirmSelection();
+            CaptureSelectedPhoto();
             return;
         }
         ShowSelectionActionBar();
@@ -204,16 +260,17 @@ public partial class CaptureOverlayWindow : Window
         if (window is null) return;
 
         var clamped = Rectangle.Intersect(_virtualPixelBounds, window.Bounds);
-        if (clamped.Width < 10 || clamped.Height < 10) return;
+        if (clamped.Width < 12 || clamped.Height < 12) return;
 
         HoverWindowRect.Visibility = Visibility.Collapsed;
         _hasSelection = true;
         SelectedPixelRegion = clamped;
         if (_mode == CaptureMode.Photo && !_enableScrollCapture)
         {
-            ConfirmSelection();
+            CaptureSelectedPhoto();
             return;
         }
+
         _selectionDip = PixelRectToDipRect(clamped);
         UpdateMaskAndVisuals(_selectionDip);
         ShowSelectionActionBar();
@@ -229,7 +286,7 @@ public partial class CaptureOverlayWindow : Window
         }
 
         var clamped = Rectangle.Intersect(_virtualPixelBounds, win.Bounds);
-        if (clamped.Width < 10 || clamped.Height < 10)
+        if (clamped.Width < 12 || clamped.Height < 12)
         {
             HoverWindowRect.Visibility = Visibility.Collapsed;
             return;
@@ -251,17 +308,35 @@ public partial class CaptureOverlayWindow : Window
 
     private void UpdateMaskAndVisuals(Rect sel)
     {
-        var full = new RectangleGeometry(new Rect(0, 0, OverlayCanvas.ActualWidth, OverlayCanvas.ActualHeight));
+        double cw = OverlayCanvas.ActualWidth > 0 ? OverlayCanvas.ActualWidth : Width;
+        double ch = OverlayCanvas.ActualHeight > 0 ? OverlayCanvas.ActualHeight : Height;
+        var full = new RectangleGeometry(new Rect(0, 0, cw, ch));
+
         if (sel.IsEmpty || sel.Width < 1 || sel.Height < 1)
         {
+            DimMaskPath.Fill = AimDimBrush;
             DimMaskPath.Data = full;
+            SelectionContrastRect.Visibility = Visibility.Collapsed;
             SelectionBorderRect.Visibility = Visibility.Collapsed;
+            TopLeftCorner.Visibility = Visibility.Collapsed;
+            BottomRightCorner.Visibility = Visibility.Collapsed;
             DimensionBadge.Visibility = Visibility.Collapsed;
+            HintBanner.Visibility = Visibility.Visible;
             return;
         }
 
+        HintBanner.Visibility = Visibility.Collapsed;
+        DimMaskPath.Fill = SelectedDimBrush;
+
         var hole = new RectangleGeometry(sel);
         DimMaskPath.Data = new CombinedGeometry(GeometryCombineMode.Exclude, full, hole);
+
+        // Outer 1 px dark contrast hairline + inner 1 px accent line (visible over both black and white)
+        Canvas.SetLeft(SelectionContrastRect, sel.Left - 1);
+        Canvas.SetTop(SelectionContrastRect, sel.Top - 1);
+        SelectionContrastRect.Width = sel.Width + 2;
+        SelectionContrastRect.Height = sel.Height + 2;
+        SelectionContrastRect.Visibility = Visibility.Visible;
 
         Canvas.SetLeft(SelectionBorderRect, sel.Left);
         Canvas.SetTop(SelectionBorderRect, sel.Top);
@@ -269,12 +344,22 @@ public partial class CaptureOverlayWindow : Window
         SelectionBorderRect.Height = sel.Height;
         SelectionBorderRect.Visibility = Visibility.Visible;
 
+        // 5 thick, 26 long accent corners sitting 5 px outside top-left and bottom-right
+        Canvas.SetLeft(TopLeftCorner, sel.Left - 5);
+        Canvas.SetTop(TopLeftCorner, sel.Top - 5);
+        TopLeftCorner.Visibility = Visibility.Visible;
+
+        Canvas.SetLeft(BottomRightCorner, sel.Right + 5 - BottomRightCorner.Width);
+        Canvas.SetTop(BottomRightCorner, sel.Bottom + 5 - BottomRightCorner.Height);
+        BottomRightCorner.Visibility = Visibility.Visible;
+
         var pxRect = DipRectToPixelRect(sel);
-        DimensionText.Text = $"{pxRect.Width} × {pxRect.Height} px";
+        DimensionText.Text = $"{pxRect.Width} × {pxRect.Height}";
         DimensionBadge.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
-        double badgeX = Math.Clamp(sel.Left, 6, Math.Max(6, OverlayCanvas.ActualWidth - DimensionBadge.DesiredSize.Width - 6));
-        double badgeY = sel.Top - DimensionBadge.DesiredSize.Height - 6;
-        if (badgeY < 6) badgeY = sel.Top + 6;
+        double badgeX = Math.Clamp(sel.Left, 8, Math.Max(8, cw - DimensionBadge.DesiredSize.Width - 8));
+        double badgeY = sel.Top > DimensionBadge.DesiredSize.Height + 12
+            ? sel.Top - DimensionBadge.DesiredSize.Height - 10
+            : sel.Top + 12;
 
         Canvas.SetLeft(DimensionBadge, badgeX);
         Canvas.SetTop(DimensionBadge, badgeY);
@@ -286,75 +371,93 @@ public partial class CaptureOverlayWindow : Window
         SelectionActionBar.Visibility = Visibility.Visible;
         SelectionActionBar.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
 
+        double cw = OverlayCanvas.ActualWidth > 0 ? OverlayCanvas.ActualWidth : Width;
+        double ch = OverlayCanvas.ActualHeight > 0 ? OverlayCanvas.ActualHeight : Height;
         double barW = SelectionActionBar.DesiredSize.Width;
         double barH = SelectionActionBar.DesiredSize.Height;
 
-        double barX = Math.Clamp(_selectionDip.Left, 8, Math.Max(8, OverlayCanvas.ActualWidth - barW - 8));
-        double barY = _selectionDip.Bottom + 10;
-        if (barY + barH > OverlayCanvas.ActualHeight - 8)
+        double centerX = _selectionDip.Left + (_selectionDip.Width / 2.0);
+        double barX = Math.Clamp(centerX - (barW / 2.0), 12, Math.Max(12, cw - barW - 12));
+        double barY = _selectionDip.Bottom + 16;
+        if (barY + barH > ch - 12)
         {
-            barY = Math.Max(8, _selectionDip.Top - barH - 10);
+            barY = Math.Max(12, ch - barH - 28);
         }
 
         Canvas.SetLeft(SelectionActionBar, barX);
         Canvas.SetTop(SelectionActionBar, barY);
     }
 
-    private void ConfirmSelection()
+    private void ConfirmDefaultAction()
     {
-        if (!_hasSelection || SelectedPixelRegion.Width < 4 || SelectedPixelRegion.Height < 4) return;
-
-        if (_mode == CaptureMode.Photo)
+        if (_mode == CaptureMode.Video)
         {
-            int relX = SelectedPixelRegion.Left - _virtualPixelBounds.Left;
-            int relY = SelectedPixelRegion.Top - _virtualPixelBounds.Top;
-            var cropRect = new Rectangle(
-                Math.Max(0, relX),
-                Math.Max(0, relY),
-                Math.Min(SelectedPixelRegion.Width, _frozenDesktopBitmap.Width - Math.Max(0, relX)),
-                Math.Min(SelectedPixelRegion.Height, _frozenDesktopBitmap.Height - Math.Max(0, relY)));
-
-            CapturedPhotoBitmap = _frozenDesktopBitmap.Clone(cropRect, _frozenDesktopBitmap.PixelFormat);
-            Outcome = OverlayOutcome.PhotoCaptured;
+            RequestVideoRecording();
         }
         else
         {
-            Outcome = OverlayOutcome.VideoRegionSelected;
+            CaptureSelectedPhoto();
         }
-
-        DialogResult = true;
-        Close();
     }
 
-    private void ConfirmCaptureBtn_Click(object sender, RoutedEventArgs e) => ConfirmSelection();
+    private void CaptureSelectedPhoto()
+    {
+        if (!_hasSelection || SelectedPixelRegion.Width < 4 || SelectedPixelRegion.Height < 4) return;
+
+        int relX = SelectedPixelRegion.Left - _virtualPixelBounds.Left;
+        int relY = SelectedPixelRegion.Top - _virtualPixelBounds.Top;
+        var cropRect = new Rectangle(
+            Math.Max(0, relX),
+            Math.Max(0, relY),
+            Math.Min(SelectedPixelRegion.Width, _frozenDesktopBitmap.Width - Math.Max(0, relX)),
+            Math.Min(SelectedPixelRegion.Height, _frozenDesktopBitmap.Height - Math.Max(0, relY)));
+
+        CapturedPhotoBitmap = _frozenDesktopBitmap.Clone(cropRect, _frozenDesktopBitmap.PixelFormat);
+        Outcome = OverlayOutcome.PhotoCaptured;
+        TryFinishDialog(true);
+    }
+
+    private void RequestVideoRecording()
+    {
+        if (!_hasSelection || SelectedPixelRegion.Width < 16 || SelectedPixelRegion.Height < 16) return;
+        Outcome = OverlayOutcome.VideoRegionSelected;
+        TryFinishDialog(true);
+    }
+
+    private void CaptureBtn_Click(object sender, RoutedEventArgs e) => CaptureSelectedPhoto();
 
     private void ScrollCaptureBtn_Click(object sender, RoutedEventArgs e)
     {
         if (!_hasSelection || SelectedPixelRegion.Width < 20 || SelectedPixelRegion.Height < 20) return;
         Outcome = OverlayOutcome.ScrollCaptureRequested;
-        DialogResult = true;
-        Close();
+        TryFinishDialog(true);
     }
 
-    private void ReselectBtn_Click(object sender, RoutedEventArgs e)
-    {
-        _hasSelection = false;
-        _selectionDip = Rect.Empty;
-        SelectionActionBar.Visibility = Visibility.Collapsed;
-        UpdateMaskAndVisuals(Rect.Empty);
-    }
+    private void RecordVideoBtn_Click(object sender, RoutedEventArgs e) => RequestVideoRecording();
 
     private void CancelBtn_Click(object sender, RoutedEventArgs e)
     {
         Outcome = OverlayOutcome.Cancelled;
-        DialogResult = false;
+        TryFinishDialog(false);
+    }
+
+    private void TryFinishDialog(bool result)
+    {
+        try
+        {
+            DialogResult = result;
+        }
+        catch (InvalidOperationException)
+        {
+            // Window was not shown modally (e.g. unit test); close directly
+        }
         Close();
     }
 
     private System.Drawing.Point DipPointToPixelPoint(Point dip)
     {
-        double cw = Math.Max(1, OverlayCanvas.ActualWidth);
-        double ch = Math.Max(1, OverlayCanvas.ActualHeight);
+        double cw = Math.Max(1, OverlayCanvas.ActualWidth > 0 ? OverlayCanvas.ActualWidth : Width);
+        double ch = Math.Max(1, OverlayCanvas.ActualHeight > 0 ? OverlayCanvas.ActualHeight : Height);
         int px = _virtualPixelBounds.Left + (int)Math.Round((dip.X / cw) * _virtualPixelBounds.Width);
         int py = _virtualPixelBounds.Top + (int)Math.Round((dip.Y / ch) * _virtualPixelBounds.Height);
         return new System.Drawing.Point(px, py);
@@ -362,8 +465,8 @@ public partial class CaptureOverlayWindow : Window
 
     private Rectangle DipRectToPixelRect(Rect dip)
     {
-        double cw = Math.Max(1, OverlayCanvas.ActualWidth);
-        double ch = Math.Max(1, OverlayCanvas.ActualHeight);
+        double cw = Math.Max(1, OverlayCanvas.ActualWidth > 0 ? OverlayCanvas.ActualWidth : Width);
+        double ch = Math.Max(1, OverlayCanvas.ActualHeight > 0 ? OverlayCanvas.ActualHeight : Height);
         int x = _virtualPixelBounds.Left + (int)Math.Round((dip.Left / cw) * _virtualPixelBounds.Width);
         int y = _virtualPixelBounds.Top + (int)Math.Round((dip.Top / ch) * _virtualPixelBounds.Height);
         int w = Math.Max(1, (int)Math.Round((dip.Width / cw) * _virtualPixelBounds.Width));
@@ -373,8 +476,8 @@ public partial class CaptureOverlayWindow : Window
 
     private Rect PixelRectToDipRect(Rectangle px)
     {
-        double cw = Math.Max(1, OverlayCanvas.ActualWidth);
-        double ch = Math.Max(1, OverlayCanvas.ActualHeight);
+        double cw = Math.Max(1, OverlayCanvas.ActualWidth > 0 ? OverlayCanvas.ActualWidth : Width);
+        double ch = Math.Max(1, OverlayCanvas.ActualHeight > 0 ? OverlayCanvas.ActualHeight : Height);
         double x = ((px.Left - _virtualPixelBounds.Left) / (double)_virtualPixelBounds.Width) * cw;
         double y = ((px.Top - _virtualPixelBounds.Top) / (double)_virtualPixelBounds.Height) * ch;
         double w = (px.Width / (double)_virtualPixelBounds.Width) * cw;

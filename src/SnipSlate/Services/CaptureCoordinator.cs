@@ -154,6 +154,16 @@ public sealed class CaptureCoordinator : IDisposable
 
     public async Task StartPhotoCaptureAsync()
     {
+        await RunCaptureOverlayFlowAsync(CaptureMode.Photo);
+    }
+
+    public async Task StartVideoCaptureAsync()
+    {
+        await RunCaptureOverlayFlowAsync(CaptureMode.Video);
+    }
+
+    private async Task RunCaptureOverlayFlowAsync(CaptureMode entryMode)
+    {
         if (_isCapturing) return;
         _isCapturing = true;
 
@@ -166,10 +176,20 @@ public sealed class CaptureCoordinator : IDisposable
                 return;
             }
 
+            string? precheckedFfmpegPath = null;
+            if (entryMode == CaptureMode.Video)
+            {
+                precheckedFfmpegPath = await EnsureFfmpegAvailableAsync();
+                if (string.IsNullOrWhiteSpace(precheckedFfmpegPath))
+                {
+                    return;
+                }
+            }
+
             hiddenWindows = await HideAllAppWindowsForCaptureAsync();
 
             var overlay = new CaptureOverlayWindow(
-                CaptureMode.Photo,
+                entryMode,
                 _settings.Current.FullScreenCaptureKey,
                 _settings.Current.EnableScrollCapture);
             bool? result = overlay.ShowDialog();
@@ -192,16 +212,55 @@ public sealed class CaptureCoordinator : IDisposable
             {
                 await RunScrollCaptureAsync(overlay.SelectedPixelRegion, hiddenWindows);
             }
+            else if (overlay.Outcome == OverlayOutcome.VideoRegionSelected)
+            {
+                var ffmpegPath = precheckedFfmpegPath;
+                if (string.IsNullOrWhiteSpace(ffmpegPath))
+                {
+                    // Record video chosen from a photo overlay: check FFmpeg now and restore windows if missing/declined
+                    ffmpegPath = await EnsureFfmpegAvailableAsync();
+                    if (string.IsNullOrWhiteSpace(ffmpegPath))
+                    {
+                        RestoreAppWindows(hiddenWindows);
+                        return;
+                    }
+                }
+
+                await RunVideoRecordingAsync(overlay.SelectedPixelRegion, ffmpegPath, hiddenWindows);
+            }
         }
         catch (Exception ex)
         {
             RestoreAppWindows(hiddenWindows);
             ShowEditor();
-            MessageBox.Show($"Photo capture failed:\n{ex.Message}", "SnipSlate", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show($"Capture failed:\n{ex.Message}", "SnipSlate", MessageBoxButton.OK, MessageBoxImage.Error);
         }
         finally
         {
             _isCapturing = false;
+        }
+    }
+
+    private async Task RunVideoRecordingAsync(Rectangle region, string ffmpegPath, List<HiddenWindowState> hiddenWindows)
+    {
+        // Flush DWM so the closed capture overlay is completely gone before recording starts
+        Win32Native.DwmFlush();
+        await Task.Delay(80);
+        Win32Native.DwmFlush();
+
+        var controlBar = new VideoControlBarWindow(
+            region,
+            ffmpegPath,
+            _storage,
+            _settings.Current.VideoFps,
+            _settings.Current.VideoCrf);
+
+        bool? saved = controlBar.ShowDialog();
+        RestoreAppWindows(hiddenWindows);
+
+        if (saved == true && !string.IsNullOrWhiteSpace(controlBar.SavedVideoPath))
+        {
+            OpenInEditor(controlBar.SavedVideoPath);
         }
     }
 
@@ -244,64 +303,6 @@ public sealed class CaptureCoordinator : IDisposable
         else if (hiddenWindows.Count > 0)
         {
             ShowEditor();
-        }
-    }
-
-    public async Task StartVideoCaptureAsync()
-    {
-        if (_isCapturing) return;
-        _isCapturing = true;
-
-        var hiddenWindows = new List<HiddenWindowState>();
-        try
-        {
-            if (!TryPersistCurrentImageState())
-            {
-                ShowEditor();
-                return;
-            }
-
-            var ffmpegPath = await EnsureFfmpegAvailableAsync();
-            if (string.IsNullOrWhiteSpace(ffmpegPath))
-            {
-                return;
-            }
-
-            hiddenWindows = await HideAllAppWindowsForCaptureAsync();
-
-            var overlay = new CaptureOverlayWindow(CaptureMode.Video, _settings.Current.FullScreenCaptureKey);
-            bool? result = overlay.ShowDialog();
-
-            if (result != true || overlay.Outcome != OverlayOutcome.VideoRegionSelected)
-            {
-                RestoreAppWindows(hiddenWindows);
-                return;
-            }
-
-            var controlBar = new VideoControlBarWindow(
-                overlay.SelectedPixelRegion,
-                ffmpegPath,
-                _storage,
-                _settings.Current.VideoFps,
-                _settings.Current.VideoCrf);
-
-            bool? saved = controlBar.ShowDialog();
-            RestoreAppWindows(hiddenWindows);
-
-            if (saved == true && !string.IsNullOrWhiteSpace(controlBar.SavedVideoPath))
-            {
-                OpenInEditor(controlBar.SavedVideoPath);
-            }
-        }
-        catch (Exception ex)
-        {
-            RestoreAppWindows(hiddenWindows);
-            ShowEditor();
-            MessageBox.Show($"Video capture failed:\n{ex.Message}", "SnipSlate", MessageBoxButton.OK, MessageBoxImage.Error);
-        }
-        finally
-        {
-            _isCapturing = false;
         }
     }
 
