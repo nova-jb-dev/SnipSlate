@@ -290,6 +290,57 @@ public sealed class Stage4ViewsTests : IDisposable
         });
     }
 
+    [Fact]
+    public void Accessibility_EveryIconButtonInEditorHasAutomationNameAndToolTip()
+    {
+        StaTestHost.Run(() =>
+        {
+            var settings = new SettingsService(_settingsPath);
+            settings.Current.ScreenshotsDirectory = _screenshotsDir;
+            settings.Save();
+            var storage = new CaptureStorageService(settings);
+            var persistence = new AnnotationPersistenceService(_tempDir);
+
+            using var editor = new EditorWindow(settings, storage, () => { }, () => { }, () => { }, persistence);
+
+            static IEnumerable<DependencyObject> WalkLogical(DependencyObject root)
+            {
+                yield return root;
+                foreach (var child in LogicalTreeHelper.GetChildren(root))
+                {
+                    if (child is DependencyObject dep)
+                    {
+                        foreach (var nested in WalkLogical(dep))
+                        {
+                            yield return nested;
+                        }
+                    }
+                }
+            }
+
+            foreach (var btn in WalkLogical(editor).OfType<System.Windows.Controls.Primitives.ButtonBase>())
+            {
+                if (btn is System.Windows.Controls.CheckBox cb)
+                {
+                    string cbName = System.Windows.Automation.AutomationProperties.GetName(cb);
+                    Assert.False(string.IsNullOrWhiteSpace(cbName), $"CheckBox '{cb.Name}' is missing AutomationProperties.Name.");
+                    continue;
+                }
+
+                // Any button whose Content is not a plain text string (e.g. icon-only Viewbox/Path or swatch)
+                // must have both AutomationProperties.Name and ToolTip set.
+                if (btn.Content is not string s || string.IsNullOrWhiteSpace(s))
+                {
+                    string name = System.Windows.Automation.AutomationProperties.GetName(btn);
+                    Assert.False(
+                        string.IsNullOrWhiteSpace(name),
+                        $"Button '{btn.Name}' is missing AutomationProperties.Name.");
+                    Assert.NotNull(btn.ToolTip);
+                }
+            }
+        });
+    }
+
     private static void SaveSolidPng(string path, int w, int h, System.Windows.Media.Color color)
     {
         var pixels = new byte[w * h * 4];

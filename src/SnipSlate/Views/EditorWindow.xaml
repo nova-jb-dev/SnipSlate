@@ -169,12 +169,16 @@
                             Click="SaveAs_Click"
                             Style="{StaticResource GhostButtonStyle}"
                             Margin="0,0,4,0"
+                            ToolTip="Save a copy to another file"
+                            AutomationProperties.Name="Save a copy"
                             shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
 
                     <Button x:Name="CopyPrimaryBtn"
                             Click="CopyPrimary_Click"
                             Style="{StaticResource PrimaryAccentButtonStyle}"
                             Margin="0,0,4,0"
+                            ToolTip="Copy to clipboard (Ctrl+C)"
+                            AutomationProperties.Name="Copy"
                             shell:WindowChrome.IsHitTestVisibleInChrome="True">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Viewbox Width="18" Height="18" Margin="0,0,8,0">
@@ -783,12 +787,13 @@
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
                                                     <StackPanel Margin="{Binding CardMargin, RelativeSource={RelativeSource AncestorType=Window}}">
-                                                        <Grid HorizontalAlignment="Left"
-                                                              Cursor="Hand"
-                                                              ToolTip="{Binding FileName}"
-                                                              Tag="{Binding FilePath}"
-                                                              MouseLeftButtonUp="CarouselItem_Click">
-                                                            <Grid.ContextMenu>
+                                                        <Button Style="{StaticResource CaptureThumbnailButtonStyle}"
+                                                                HorizontalAlignment="Left"
+                                                                ToolTip="{Binding FileName}"
+                                                                AutomationProperties.Name="{Binding FileName}"
+                                                                Tag="{Binding FilePath}"
+                                                                Click="CarouselItem_Click">
+                                                            <Button.ContextMenu>
                                                                 <ContextMenu>
                                                                     <MenuItem Header="Copy" Click="CarouselCopy_Click"/>
                                                                     <MenuItem Header="Save a copy..." Click="CarouselSaveAs_Click"/>
@@ -796,65 +801,67 @@
                                                                     <MenuItem Header="Show in File Explorer" Click="CarouselOpenInExplorer_Click"/>
                                                                     <MenuItem Header="Delete" Click="CarouselDelete_Click"/>
                                                                 </ContextMenu>
-                                                            </Grid.ContextMenu>
+                                                            </Button.ContextMenu>
 
-                                                            <!-- Thumbnail container (inset 6 px so CornerBracketOverlay sits cleanly outside without negative-margin LayoutClip) -->
-                                                            <Border Width="{Binding ThumbnailWidth, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                                    Height="{Binding ThumbnailHeight, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                                    Margin="6"
-                                                                    Background="{DynamicResource RaisedBrush}"
-                                                                    ClipToBounds="True">
-                                                                <Grid>
-                                                                    <Image Source="{Binding Thumbnail}"
-                                                                           Stretch="UniformToFill"
-                                                                           RenderOptions.BitmapScalingMode="HighQuality"
-                                                                           Visibility="{Binding ThumbnailVisibility}"/>
+                                                            <Grid>
+                                                                <!-- Thumbnail container (inset 6 px so CornerBracketOverlay sits cleanly outside without negative-margin LayoutClip) -->
+                                                                <Border Width="{Binding ThumbnailWidth, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                        Height="{Binding ThumbnailHeight, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                        Margin="6"
+                                                                        Background="{DynamicResource RaisedBrush}"
+                                                                        ClipToBounds="True">
+                                                                    <Grid>
+                                                                        <Image Source="{Binding Thumbnail}"
+                                                                               Stretch="UniformToFill"
+                                                                               RenderOptions.BitmapScalingMode="HighQuality"
+                                                                               Visibility="{Binding ThumbnailVisibility}"/>
 
-                                                                    <!-- Fallback video icon when no shell thumbnail is available -->
-                                                                    <Viewbox Width="24" Height="24"
-                                                                             HorizontalAlignment="Center"
-                                                                             VerticalAlignment="Center"
-                                                                             Visibility="{Binding VideoFallbackVisibility}">
-                                                                        <Canvas Width="20" Height="20">
-                                                                            <Path Data="{StaticResource IconVideo}"
-                                                                                  Stroke="{DynamicResource MutedBrush}"
-                                                                                  StrokeThickness="1.6"
-                                                                                  StrokeStartLineCap="Round"
-                                                                                  StrokeEndLineCap="Round"
-                                                                                  StrokeLineJoin="Round"
-                                                                                  Fill="Transparent"/>
-                                                                        </Canvas>
-                                                                    </Viewbox>
+                                                                        <!-- Fallback video icon when no shell thumbnail is available -->
+                                                                        <Viewbox Width="24" Height="24"
+                                                                                 HorizontalAlignment="Center"
+                                                                                 VerticalAlignment="Center"
+                                                                                 Visibility="{Binding VideoFallbackVisibility}">
+                                                                            <Canvas Width="20" Height="20">
+                                                                                <Path Data="{StaticResource IconVideo}"
+                                                                                      Stroke="{DynamicResource MutedBrush}"
+                                                                                      StrokeThickness="1.6"
+                                                                                      StrokeStartLineCap="Round"
+                                                                                      StrokeEndLineCap="Round"
+                                                                                      StrokeLineJoin="Round"
+                                                                                      Fill="Transparent"/>
+                                                                            </Canvas>
+                                                                        </Viewbox>
 
-                                                                    <!-- Video duration badge (left out if duration cannot be read) -->
-                                                                    <Border HorizontalAlignment="Left"
-                                                                            VerticalAlignment="Bottom"
-                                                                            Margin="6"
-                                                                            Padding="7,2"
-                                                                            CornerRadius="4"
-                                                                            Background="#FF0A0D14"
-                                                                            Visibility="{Binding DurationBadgeVisibility}">
-                                                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                                            <Path Data="M 0 0 L 8 5 L 0 10 Z"
-                                                                                  Fill="{DynamicResource RecordBrush}"
-                                                                                  Width="8" Height="10"
-                                                                                  Margin="0,0,5,0"
-                                                                                  VerticalAlignment="Center"/>
-                                                                            <TextBlock Text="{Binding DurationText}"
-                                                                                       Foreground="#FFFFFFFF"
-                                                                                       FontSize="12"
-                                                                                       VerticalAlignment="Center"/>
-                                                                        </StackPanel>
-                                                                    </Border>
-                                                                </Grid>
-                                                            </Border>
+                                                                        <!-- Video duration badge (left out if duration cannot be read) -->
+                                                                        <Border HorizontalAlignment="Left"
+                                                                                VerticalAlignment="Bottom"
+                                                                                Margin="6"
+                                                                                Padding="7,2"
+                                                                                CornerRadius="4"
+                                                                                Background="#FF0A0D14"
+                                                                                Visibility="{Binding DurationBadgeVisibility}">
+                                                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                                                <Path Data="M 0 0 L 8 5 L 0 10 Z"
+                                                                                      Fill="{DynamicResource RecordBrush}"
+                                                                                      Width="8" Height="10"
+                                                                                      Margin="0,0,5,0"
+                                                                                      VerticalAlignment="Center"/>
+                                                                                <TextBlock Text="{Binding DurationText}"
+                                                                                           Foreground="#FFFFFFFF"
+                                                                                           FontSize="12"
+                                                                                           VerticalAlignment="Center"/>
+                                                                            </StackPanel>
+                                                                        </Border>
+                                                                    </Grid>
+                                                                </Border>
 
-                                                            <!-- Reusable corner brackets when this capture is selected -->
-                                                            <ContentControl Template="{StaticResource CornerBracketOverlay}"
-                                                                            Margin="0"
-                                                                            Visibility="{Binding SelectedCornersVisibility}"
-                                                                            IsHitTestVisible="False"/>
-                                                        </Grid>
+                                                                <!-- Reusable corner brackets when this capture is selected -->
+                                                                <ContentControl Template="{StaticResource CornerBracketOverlay}"
+                                                                                Margin="0"
+                                                                                Visibility="{Binding SelectedCornersVisibility}"
+                                                                                IsHitTestVisible="False"/>
+                                                            </Grid>
+                                                        </Button>
 
                                                         <TextBlock Text="{Binding TimeLabel}"
                                                                    FontSize="12"

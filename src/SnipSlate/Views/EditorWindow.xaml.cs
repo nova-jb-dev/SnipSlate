@@ -4053,7 +4053,7 @@ public partial class EditorWindow : Window, IDisposable
 
     // --- Navigation / Carousel / Buttons ---
 
-    private void CarouselItem_Click(object sender, MouseButtonEventArgs e)
+    private void CarouselItem_Click(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement fe && fe.Tag is string path)
         {
