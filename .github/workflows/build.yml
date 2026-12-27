@@ -2,8 +2,7 @@ name: Build Single-File Windows EXE & Installer
 
 on:
   push:
-    # Remove gui-refresh before merging or publishing to the public repo
-    branches: [ main, master, gui-refresh ]
+    branches: [ main, master ]
     tags: [ 'v*' ]
   pull_request:
     branches: [ main, master ]
@@ -81,6 +80,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          make_latest: true
           files: |
             publish/win-x64/SnipSlate.exe
             publish/installer/SnipSlate-Setup.exe
