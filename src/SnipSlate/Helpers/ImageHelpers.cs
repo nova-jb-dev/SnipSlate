@@ -53,19 +53,55 @@ public static class ImageHelpers
         return bmp;
     }
 
+    public static void WriteFileAtomically(string destPath, Action<string> writeToTempFile)
+    {
+        string dir = Path.GetDirectoryName(destPath) ?? ".";
+        Directory.CreateDirectory(dir);
+        DateTime? existingCreationUtc = File.Exists(destPath) ? File.GetCreationTimeUtc(destPath) : null;
+
+        string tempPath = Path.Combine(dir, $".{Path.GetFileName(destPath)}.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            writeToTempFile(tempPath);
+
+            if (File.Exists(destPath))
+            {
+                try
+                {
+                    File.Replace(tempPath, destPath, destinationBackupFileName: null, ignoreMetadataErrors: true);
+                }
+                catch (FileNotFoundException)
+                {
+                    File.Move(tempPath, destPath, overwrite: true);
+                }
+            }
+            else
+            {
+                File.Move(tempPath, destPath);
+            }
+
+            if (existingCreationUtc.HasValue)
+            {
+                try { File.SetCreationTimeUtc(destPath, existingCreationUtc.Value); } catch { }
+            }
+        }
+        catch
+        {
+            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+            throw;
+        }
+    }
+
     public static void SaveBitmapSourceAsPng(BitmapSource source, string path)
     {
-        DateTime? existingCreationUtc = File.Exists(path) ? File.GetCreationTimeUtc(path) : null;
-        var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(source));
-        using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
+        WriteFileAtomically(path, tempPath =>
         {
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(source));
+            using var fs = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
             encoder.Save(fs);
-        }
-        if (existingCreationUtc.HasValue)
-        {
-            try { File.SetCreationTimeUtc(path, existingCreationUtc.Value); } catch { }
-        }
+            fs.Flush(flushToDisk: false);
+        });
     }
 
     /// <summary>

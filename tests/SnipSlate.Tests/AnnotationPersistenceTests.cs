@@ -174,6 +174,54 @@ public sealed class AnnotationPersistenceTests : IDisposable
         Assert.Equal(80, redact.Top);
     }
 
+    [Fact]
+    public void ClearAnnotationsAndRestoreOriginal_WhenImageIsLocked_PreservesBackupAndMarkFileAndThrows()
+    {
+        string imgPath = Path.Combine(_tempDir, "img_locked.png");
+        byte[] originalBytes = { 11, 22, 33, 44, 55, 66, 77, 88 };
+        byte[] annotatedBytes = { 99, 98, 97, 96, 95, 94, 93, 92, 91 };
+        File.WriteAllBytes(imgPath, originalBytes);
+
+        var expectedCreationUtc = new DateTime(2025, 6, 15, 10, 30, 0, DateTimeKind.Utc);
+        File.SetCreationTimeUtc(imgPath, expectedCreationUtc);
+
+        _service.EnsureOriginalBackupExists(imgPath);
+        File.WriteAllBytes(imgPath, annotatedBytes);
+        File.SetCreationTimeUtc(imgPath, expectedCreationUtc);
+
+        _service.SaveAnnotations(
+            imgPath,
+            new List<AnnotationItemDto> { new() { Tool = AnnotationToolType.Blur, Left = 1, Top = 2, Width = 10, Height = 10 } },
+            annotatedBytes.Length);
+
+        string backupPath = _service.GetOriginalBackupPath(imgPath);
+        string jsonPath = _service.GetAnnotationJsonPath(imgPath);
+        Assert.True(File.Exists(backupPath));
+        Assert.True(File.Exists(jsonPath));
+
+        // Lock the target image exclusively so restoring cannot replace it
+        using (new FileStream(imgPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.ThrowsAny<IOException>(() => _service.ClearAnnotationsAndRestoreOriginal(imgPath));
+
+            // Both the clean backup and the mark file MUST survive
+            Assert.True(File.Exists(backupPath));
+            Assert.True(File.Exists(jsonPath));
+            Assert.Equal(originalBytes, File.ReadAllBytes(backupPath));
+
+            // No leftover temp files
+            Assert.Empty(Directory.GetFiles(_tempDir, "*.tmp"));
+        }
+
+        // Once unlocked, restore succeeds, keeps creation time, and cleans up sidecars
+        _service.ClearAnnotationsAndRestoreOriginal(imgPath);
+
+        Assert.Equal(originalBytes, File.ReadAllBytes(imgPath));
+        Assert.Equal(expectedCreationUtc, File.GetCreationTimeUtc(imgPath));
+        Assert.False(File.Exists(backupPath));
+        Assert.False(File.Exists(jsonPath));
+    }
+
     public void Dispose()
     {
         try

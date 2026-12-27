@@ -99,7 +99,8 @@ public sealed class AnnotationPersistenceService
         var backupPath = GetOriginalBackupPath(imageFilePath);
         if (!File.Exists(backupPath) && File.Exists(imageFilePath))
         {
-            File.Copy(imageFilePath, backupPath, overwrite: false);
+            Helpers.ImageHelpers.WriteFileAtomically(backupPath, tempPath =>
+                File.Copy(imageFilePath, tempPath, overwrite: true));
         }
     }
 
@@ -124,7 +125,7 @@ public sealed class AnnotationPersistenceService
             Items = items
         };
         var json = JsonSerializer.Serialize(doc, JsonOptions);
-        File.WriteAllText(jsonPath, json);
+        Helpers.ImageHelpers.WriteFileAtomically(jsonPath, tempPath => File.WriteAllText(tempPath, json));
     }
 
     private static void SanitizeItem(AnnotationItemDto item)
@@ -159,13 +160,16 @@ public sealed class AnnotationPersistenceService
 
         if (File.Exists(backupPath))
         {
-            try { File.Copy(backupPath, imageFilePath, overwrite: true); } catch { }
-            try { File.Delete(backupPath); } catch { }
+            // Replace the target atomically first; let any failure propagate so the backup and mark file are never lost.
+            Helpers.ImageHelpers.WriteFileAtomically(imageFilePath, tempPath =>
+                File.Copy(backupPath, tempPath, overwrite: true));
+
+            File.Delete(backupPath);
         }
 
         if (File.Exists(jsonPath))
         {
-            try { File.Delete(jsonPath); } catch { }
+            File.Delete(jsonPath);
         }
     }
 
