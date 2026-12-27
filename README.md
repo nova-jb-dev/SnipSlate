@@ -4,72 +4,70 @@
 
 # SnipSlate
 
-A fast, open-source Windows screen capture, scrolling capture, persistent annotation editor, and MP4 video recorder — built with .NET 10 WPF and packaged as both a Windows Installer (`SnipSlate-Setup.exe`) and a portable standalone `.exe`.
+[![Download SnipSlate Installer](https://img.shields.io/badge/Download-Windows%20installer-blue)](https://github.com/nova-jb-dev/Snipslate/releases/latest/download/SnipSlate-Setup.exe)
+[![Download Portable EXE](https://img.shields.io/badge/Download-Portable%20EXE-1E293B)](https://github.com/nova-jb-dev/Snipslate/releases/latest/download/SnipSlate.exe)
 
-## Download
+**SnipSlate** (Brackley Dev) is a local-first Windows desktop application for screen capture, scrolling page capture, persistent vector markup, privacy redaction, and MP4 screen recording:
 
-[![Download SnipSlate Installer](https://img.shields.io/badge/Download_Installer-SnipSlate--Setup.exe-2563EB?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/nova-jb-dev/Snipslate/releases/latest/download/SnipSlate-Setup.exe)
-[![Download Portable EXE](https://img.shields.io/badge/Download_Portable-SnipSlate.exe-1E293B?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/nova-jb-dev/Snipslate/releases/latest/download/SnipSlate.exe)
+1. **Capture** — grab any region, right-click a window to snap cleanly to its frame, press one key for every screen, or scroll and stitch a tall page with a live growing preview
+2. **Record** — start an H.264 MP4 recording straight from the overlay with Pause/Resume, Start again, Discard, and Stop and save (frame and bar excluded from capture)
+3. **Mark up & redact** — annotate with arrows, boxes, circles, lines, pen, highlighter, inline text, seeded Blur, and solid black Redact, with full Undo/Redo and editable saves
+4. **Browse & manage** — search captures by file name, day, or time in the built-in Library, with 6-second Undo delete to the Recycle Bin
 
-- **Windows Installer (`SnipSlate-Setup.exe`)** *(Recommended)* — installs per-user (no admin required), adds Start Menu shortcut, registers in **Apps → Installed apps**, and enables Windows Startup.
-- **Portable Single `.exe` (`SnipSlate.exe`)** — run directly with no installation.
-
----
-
-## Features
-
-### Capture Overlay, Scrolling & Video Recording
-- **Unified Always-Dark Overlay (`Ctrl+Q` for photo, `Ctrl+Shift+Q` for video, both customizable):** Hides SnipSlate windows and dims every monitor behind a crisp 1 px high-contrast selection frame with accent corners and live pixel size readout.
-- **Right-Click Window Snapping & All-Screens Key:** Right-click any visible window to select it cleanly (using DWM extended frame bounds), or press your configured key (default `Q`) to select every screen.
-- **One Bar for Everything:** After selecting an area, choose **Capture**, **Scroll the page**, **Record video**, or **Cancel** (or drag again to select a different area). Pressing `Enter` confirms Capture when started from the photo shortcut, or Record video when started from the video shortcut.
-- **Instant Photo Mode:** Turn off **Ask what to do after I select an area** in Settings to capture immediately as soon as you release the mouse or right-click a window.
-- **Scrolling Capture with Live Preview:** Automatically scrolls a long page or document, detects vertical overlap, shows a live height counter (`Scrolling, 1,240 px so far`) plus a growing preview beside the selection (excluded from capture and omitted if there's no room), and lets you press **Stop and join** (`Esc`) or **Discard**.
-- **Direct-Start MP4 Recording:** Choosing **Record video** starts recording immediately with the overlay cleared from the first frame. A red corner frame sits outside the recorded region and an always-dark bar offers **Pause / Resume**, **Start again**, **Discard**, and **Stop and save** (saving an H.264 `.mp4` and opening it straight in the editor). Both frame and bar are excluded from capture (`WDA_EXCLUDEFROMCAPTURE`).
-
-### Editor, Theme & Flexible Layout
-- **Dark, Light & Match Windows Themes:** Follows Windows appearance or lets you pin Dark or Light mode, with matching title bars and custom vector icons.
-- **4-Way Independent Layout:** Dock the **Tools** rail on the **Left** or **Top**, and **Recent captures** on the **Right** or **Bottom** in any combination — directly from the editor or Settings — without losing your open image, selection, zoom, crop, undo history, or half-typed text.
-- **10 Annotation Tools with Single-Key Shortcuts:** `Select (V)`, `Crop (C)`, `Arrow (A)`, `Box (B)`, `Circle (O)`, `Line (L)`, `Pen (P)`, `Highlight (H)`, `Text (T)`, and `Hide (X)`.
-- **Hide (Blur & Redact):**
-  - **Blur** with adjustable strength (`1–10`) averages pixels in tiles with a seeded per-cell shift and multi-pass smoothing.
-  - **Redact** paints solid opaque `#000000` with no source pixels read or recoverable. For passwords and numbers, use **Redact** so nothing underneath is left in the image you share.
-- **Full Undo & Redo (`Ctrl+Z` / `Ctrl+Y`):** Reverses add, move, restyle, text edit, delete, clear, and crop across every tool.
-- **Persistent Editable Annotations:** Annotations save automatically to the `.png` on disk while keeping editable vector metadata in `%LOCALAPPDATA%\SnipSlate\annotations`. The untouched original stays in `%LOCALAPPDATA%\SnipSlate\originals` on your own PC so marks can be edited later.
-- **Zoom & Video Playback:** `Ctrl + Scroll Wheel` zooms smoothly (`10%–600%`) alongside `−`, `100%`, `+`, and `Fit` controls. Selecting an `.mp4` opens the built-in video player.
-
-### In-Window Library & Settings
-- **Day-Grouped Captures & In-Window Library:** Captures are grouped by day (`Today`, `Yesterday`, date headings) with async in-memory cached thumbnails and Windows Shell video thumbnails/durations. Open **Library** inside the main window to search by file name, day (`Tuesday`), or time (`10:38`), and filter by **All**, **Photos**, or **Videos**.
-- **Non-Blocking Undo Delete:** Deleting a capture from the editor or Library removes it immediately and offers **Undo** for 6 seconds before moving the file to the Windows Recycle Bin and cleaning up its sidecar/original files (pending deletes also finish cleanly when closing to tray or exiting).
-- **In-Window Instant-Save Settings:** Opens inside the main window with **Back to editor** and saves every change immediately. Includes live shortcut capture (supports `Ctrl`/`Alt` combos, function keys, and `Print Screen`, with inline conflict checks), saving folder & recent count, video quality (`Smaller file` CRF 28, `Balanced` CRF 23, `Sharper` CRF 18) and frame rate (`15` / `30` / `60`), FFmpeg status/download/browse, Layout & Appearance toggles, and **Start with Windows**.
+Built with **.NET 10**, **WPF**, and **FFmpeg** (embedded in release builds, zero telemetry, zero cloud accounts).
 
 ---
 
-## Settings Reference
+## Screenshots
 
-Open **Settings** from the editor/library title bar or system tray menu. Changes save immediately to `%APPDATA%\SnipSlate\settings.json`:
+| Editor (Default Layout) | Editor (Tools Top & Captures Bottom) |
+| --- | --- |
+| ![Editor Default Layout](docs/screenshots/01-editor-default.png) | ![Editor Tools Top and Captures Bottom](docs/screenshots/02-editor-top-bottom.png) |
 
-| Group | Setting | Default | Description |
-| :--- | :--- | :--- | :--- |
-| **Shortcuts** | Take a photo | `Ctrl+Q` | Global hotkey to start Photo capture |
-| | Record a video | `Ctrl+Shift+Q` | Global hotkey to start Video capture |
-| | Capture every screen, while selecting | `Q` | Single key pressed inside the overlay to select every screen |
-| | Ask what to do after I select an area | `On` | Shows the overlay action bar after selection; turn off to capture photos on mouse release |
-| **Saving** | Save captures to | `Pictures\SnipSlate\screenshots` | Folder for saved PNGs and MP4s |
-| | Captures shown beside the editor | `20` | Number of recent items (`5–100`) shown beside/below the editor |
-| **Video** | Quality | `Balanced` (`CRF 23`) | `Smaller file` (CRF 28), `Balanced` (CRF 23), or `Sharper` (CRF 18) |
-| | Frames a second | `30` | `15`, `30`, or `60` fps |
-| | FFmpeg | Auto-detected | Shows ready status, **Get it** download when missing, and **Use a different copy** |
-| **Layout** | Tools | `Left` | `Left` or `Top` |
-| | Recent captures | `Right` | `Right` or `Bottom` |
-| | Appearance | `Dark` | `Match Windows`, `Dark`, or `Light` |
-| **Starting up** | Start with Windows | `On` (packaged `.exe`) | Runs `SnipSlate.exe --startup` quietly in the system tray |
+| Capture Overlay | Library |
+| --- | --- |
+| ![Capture Overlay](docs/screenshots/03-capture-overlay.png) | ![Library](docs/screenshots/04-library.png) |
+
+| Settings |
+| --- |
+| ![Settings](docs/screenshots/05-settings.png) |
+
+All screenshots live in [docs/screenshots/](docs/screenshots/).
 
 ---
 
-## Keyboard Shortcuts
+## Privacy & What Touches the Network
+
+SnipSlate is designed so **your screenshots, recordings, and annotations never leave your machine**:
+
+- **No accounts, no cloud sync, no telemetry, no crash reporting, no auto-update checks.**
+- **Local storage only:**
+  - Saved photos and MP4 recordings: `Pictures\SnipSlate\screenshots` (configurable in Settings).
+  - Settings: `%APPDATA%\SnipSlate\settings.json`.
+  - Editable annotation sidecars & untouched originals: `%LOCALAPPDATA%\SnipSlate\annotations` and `%LOCALAPPDATA%\SnipSlate\originals` (originals stay on your own PC so marks can be re-edited later; use **Redact** for passwords and sensitive numbers so nothing underneath is left in the exported PNG you share).
+  - Crash & diagnostic logs: `%LOCALAPPDATA%\SnipSlate\logs\snipslate.log`.
+- **Exact optional network traffic SnipSlate can make:**
+  - **Only if FFmpeg is missing and you click Get it / confirm download:** downloads a Windows FFmpeg build archive from `github.com/BtbN/FFmpeg-Builds` (with `gyan.dev` fallback) and extracts `ffmpeg.exe` into `%LOCALAPPDATA%\SnipSlate\bin\ffmpeg.exe`. Release installers and portable EXEs already embed `ffmpeg.exe`, so normal usage makes **zero network requests**.
+
+---
+
+## Features & Shortcuts
+
+### Capture Overlay, Scrolling & Video
+- **Unified always-dark overlay:** Drag to select, right-click any window to snap to it (using DWM extended frame bounds), or press `Q` (customizable) for every screen.
+- **One bar for photo, scroll, and video:** Choose **Capture**, **Scroll the page**, **Record video**, or **Cancel** (or drag again to select a different area). Turn off **Ask what to do after I select an area** in Settings to capture photos as soon as you release the mouse.
+- **Scrolling capture:** Shows live height (`Scrolling, 1,240 px so far`) and a growing preview beside the selection (excluded from capture and omitted when there is no room). Press **Stop and join** (`Esc`) or **Discard**.
+- **Direct-start video recording:** Starts immediately with the overlay cleared from frame 1, surrounded by a red corner frame outside the recorded area and an always-dark bar (**Pause/Resume**, **Start again**, **Discard**, **Stop and save**). Both bar and frame use `WDA_EXCLUDEFROMCAPTURE`.
+
+### Editor, Library & Settings
+- **Themes & 4-way layout:** Match Windows, Dark, or Light appearance; independently dock **Tools** (Left or Top) and **Recent captures** (Right or Bottom) without losing your image, zoom, selection, crop, undo history, or half-typed text.
+- **In-window Library:** Day-grouped captures with search matching file name, day (`Tuesday`), and time (`10:38`), **All / Photos / Videos** filters, copy, open folder, and non-blocking 6-second **Undo** delete to the Recycle Bin.
+- **In-window Settings:** Saves straight away with live shortcut capture (supports `Ctrl`/`Alt` combos, function keys, and `Print Screen`, with inline conflict checks), saving folder & recent count, video quality (`CRF 28` / `23` / `18`) & FPS (`15` / `30` / `60`), FFmpeg status, Layout, Appearance, and Start with Windows.
+
+### Keyboard Shortcuts
 
 | Shortcut | Where | Action |
-| :--- | :--- | :--- |
+| --- | --- | --- |
 | `Ctrl+Q` *(customizable)* | Global | Take a photo |
 | `Ctrl+Shift+Q` *(customizable)* | Global | Record a video |
 | `Q` *(customizable)* | Capture Overlay | Select every screen |
@@ -85,40 +83,82 @@ Open **Settings** from the editor/library title bar or system tray menu. Changes
 
 ---
 
-## Building on Windows
+## Settings Reference
 
-Requires [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) on Windows 10/11:
+| Group | Setting | Default | Description |
+| --- | --- | --- | --- |
+| **Shortcuts** | Take a photo | `Ctrl+Q` | Global hotkey to start Photo capture |
+| | Record a video | `Ctrl+Shift+Q` | Global hotkey to start Video capture |
+| | Capture every screen, while selecting | `Q` | Single key pressed inside the overlay to select every screen |
+| | Ask what to do after I select an area | `On` | Shows the overlay action bar after selection; turn off for instant photo capture |
+| **Saving** | Save captures to | `Pictures\SnipSlate\screenshots` | Destination folder for saved PNGs and MP4s |
+| | Captures shown beside the editor | `20` | Number of recent items (`5–100`) shown beside or below the editor |
+| **Video** | Quality | `Balanced` (`CRF 23`) | `Smaller file` (CRF 28), `Balanced` (CRF 23), or `Sharper` (CRF 18) |
+| | Frames a second | `30` | `15`, `30`, or `60` fps |
+| | FFmpeg | Auto-detected | Ready status, **Get it** download if missing, and **Use a different copy** |
+| **Layout** | Tools | `Left` | `Left` or `Top` |
+| | Recent captures | `Right` | `Right` or `Bottom` |
+| | Appearance | `Dark` | `Match Windows`, `Dark`, or `Light` |
+| **Starting up** | Start with Windows | `On` (packaged `.exe`) | Runs `SnipSlate.exe --startup` quietly in the system tray |
+
+---
+
+## Building from Source (Clean Clone)
+
+### Prerequisites
+
+- **Windows 10 / 11** with [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
+- **Inno Setup 6** (optional, needed only to build `SnipSlate-Setup.exe`)
+
+### 1. Run Tests
 
 ```powershell
-# Run tests
 dotnet test tests/SnipSlate.Tests/SnipSlate.Tests.csproj -c Release
+```
 
-# Run in debug
-dotnet run --project src/SnipSlate/SnipSlate.csproj
+### 2. Publish Portable Single `.exe` & Installer
 
-# Publish a single standalone SnipSlate.exe
+```powershell
 dotnet publish src/SnipSlate/SnipSlate.csproj `
   -c Release `
   -r win-x64 `
   --self-contained true `
   -p:PublishSingleFile=true `
   -p:IncludeNativeLibrariesForSelfExtract=true `
+  -p:EnableCompressionInSingleFile=true `
   -o publish/win-x64
+
+# Optional: build per-user Windows installer
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "installer\SnipSlate.iss"
 ```
 
-> **Note on FFmpeg:** If `src/SnipSlate/Assets/ffmpeg.exe` is present during publish (as done automatically in GitHub Actions), it is embedded inside the single `SnipSlate.exe`. Otherwise, SnipSlate checks `PATH`, WinGet/Program Files, or offers a one-click download into `%LOCALAPPDATA%\SnipSlate\bin\ffmpeg.exe`.
+Outputs:
+- `publish/win-x64/SnipSlate.exe`
+- `publish/installer/SnipSlate-Setup.exe`
 
 ---
 
-## Data & Logs Locations
+## Installing, Updating & Uninstalling on Windows
 
-- **Settings:** `%APPDATA%\SnipSlate\settings.json`
-- **Editable Annotation Sidecars & Originals:** `%LOCALAPPDATA%\SnipSlate\annotations` and `%LOCALAPPDATA%\SnipSlate\originals`
-- **Crash / Diagnostic Logs:** `%LOCALAPPDATA%\SnipSlate\logs\snipslate.log`
-- **Auto-Downloaded FFmpeg:** `%LOCALAPPDATA%\SnipSlate\bin\ffmpeg.exe`
+### Download
+- **Installer (recommended):** Download [**SnipSlate-Setup.exe**](https://github.com/nova-jb-dev/Snipslate/releases/latest/download/SnipSlate-Setup.exe).
+- **Portable:** Download [**SnipSlate.exe**](https://github.com/nova-jb-dev/Snipslate/releases/latest/download/SnipSlate.exe) and run it directly with no installation.
+
+### Install
+- **Unsigned app warning:** Release `.exe` and setup builds are not Authenticode-signed, so Microsoft Defender SmartScreen may show **"Windows protected your PC"**. Click *More info* → *Run anyway* only after verifying you downloaded it from this repository's [latest release page](https://github.com/nova-jb-dev/Snipslate/releases/latest) (or built it yourself).
+- **Run `SnipSlate-Setup.exe`:**
+  - Installs **per-user only** into `%LOCALAPPDATA%\Programs\SnipSlate` — **no admin prompt**.
+  - Adds a Start Menu shortcut and optionally enables **Start with Windows** (waits in the system tray so global shortcuts stay active).
+
+### Update
+- Close SnipSlate from the system tray and run the newer `SnipSlate-Setup.exe` (or replace the portable `SnipSlate.exe`). Your saved captures, settings, and annotation sidecars are kept intact.
+
+### Uninstall
+- Open **Settings → Apps → Installed apps**, find **SnipSlate**, and choose **Uninstall**.
+- Your saved screenshots, recordings, and settings remain intact in `Pictures\SnipSlate\screenshots` and `%APPDATA%\SnipSlate`.
 
 ---
 
-## License
+## Licence
 
-[MIT](LICENSE)
+- **SnipSlate:** [MIT License](LICENSE) — `Copyright (c) 2026 Brackley Dev`
