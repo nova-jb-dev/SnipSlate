@@ -42,7 +42,33 @@ public static class ImageHelpers
         }
     }
 
-    public static BitmapImage LoadBitmapImageUnlocked(string filePath)
+    public static BitmapSource NormalizeTo96Dpi(BitmapSource source)
+    {
+        if (Math.Abs(source.DpiX - 96.0) < 0.01 && Math.Abs(source.DpiY - 96.0) < 0.01)
+        {
+            return source;
+        }
+
+        int w = source.PixelWidth;
+        int h = source.PixelHeight;
+        int stride = (w * source.Format.BitsPerPixel + 7) / 8;
+        var pixels = new byte[h * stride];
+        source.CopyPixels(pixels, stride, 0);
+
+        var normalized = BitmapSource.Create(
+            w,
+            h,
+            96.0,
+            96.0,
+            source.Format,
+            source.Palette,
+            pixels,
+            stride);
+        normalized.Freeze();
+        return normalized;
+    }
+
+    public static BitmapSource LoadBitmapImageUnlocked(string filePath)
     {
         var bmp = new BitmapImage();
         bmp.BeginInit();
@@ -50,7 +76,7 @@ public static class ImageHelpers
         bmp.UriSource = new Uri(filePath, UriKind.Absolute);
         bmp.EndInit();
         bmp.Freeze();
-        return bmp;
+        return NormalizeTo96Dpi(bmp);
     }
 
     public static void WriteFileAtomically(string destPath, Action<string> writeToTempFile)

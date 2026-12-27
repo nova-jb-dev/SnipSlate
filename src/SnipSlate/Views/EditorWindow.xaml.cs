@@ -79,6 +79,13 @@ public partial class EditorWindow : Window
     internal void ClearAnnotationsForTesting() => ClearAnnotations_Click(this, new RoutedEventArgs());
     internal void UndoForTesting() => Undo_Click(this, new RoutedEventArgs());
     internal void RedoForTesting() => Redo_Click(this, new RoutedEventArgs());
+    internal RenderTargetBitmap? RenderAnnotatedBitmapForTesting() => RenderAnnotatedBitmap();
+    internal void CropForTesting(Rect rect)
+    {
+        EnterCropMode();
+        _cropRect = rect;
+        ApplyCrop();
+    }
 
     // Annotation state
     private AnnotationToolType _activeTool = AnnotationToolType.Arrow;
@@ -272,6 +279,8 @@ public partial class EditorWindow : Window
             CacheLoadedBitmapPixels();
             ClearSaveError();
             BaseImage.Source = _loadedBitmap;
+            BaseImage.Width = _loadedBitmap.PixelWidth;
+            BaseImage.Height = _loadedBitmap.PixelHeight;
             AnnotationSurface.Width = _loadedBitmap.PixelWidth;
             AnnotationSurface.Height = _loadedBitmap.PixelHeight;
             AnnotationCanvas.Width = _loadedBitmap.PixelWidth;
@@ -2470,8 +2479,9 @@ public partial class EditorWindow : Window
 
         var oldBitmap = _loadedBitmap;
         var cropped = new CroppedBitmap(oldBitmap, new Int32Rect(x, y, w, h));
-        var materialized = new WriteableBitmap(cropped);
-        materialized.Freeze();
+        var wb = new WriteableBitmap(cropped);
+        wb.Freeze();
+        var materialized = ImageHelpers.NormalizeTo96Dpi(wb);
 
         bool hadHide = GetAnnotationList().Any(IsHideElement);
         _history.Push(new CropImageAction<BitmapSource>(
@@ -2488,9 +2498,11 @@ public partial class EditorWindow : Window
 
     private void ApplyBaseBitmap(BitmapSource bitmap, int shiftX, int shiftY)
     {
-        _loadedBitmap = bitmap;
+        _loadedBitmap = ImageHelpers.NormalizeTo96Dpi(bitmap);
         CacheLoadedBitmapPixels();
         BaseImage.Source = _loadedBitmap;
+        BaseImage.Width = _loadedBitmap.PixelWidth;
+        BaseImage.Height = _loadedBitmap.PixelHeight;
         AnnotationSurface.Width = _loadedBitmap.PixelWidth;
         AnnotationSurface.Height = _loadedBitmap.PixelHeight;
         AnnotationCanvas.Width = _loadedBitmap.PixelWidth;

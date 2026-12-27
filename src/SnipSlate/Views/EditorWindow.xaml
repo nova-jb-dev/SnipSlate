@@ -307,7 +307,7 @@
                                 <Grid.LayoutTransform>
                                     <ScaleTransform x:Name="CanvasZoomTransform" ScaleX="1" ScaleY="1"/>
                                 </Grid.LayoutTransform>
-                                <Image x:Name="BaseImage" Stretch="None"/>
+                                <Image x:Name="BaseImage" Stretch="Fill" HorizontalAlignment="Left" VerticalAlignment="Top"/>
                                 <Canvas x:Name="AnnotationCanvas"
                                         Background="Transparent"
                                         MouseLeftButtonDown="AnnotationCanvas_MouseLeftButtonDown"
