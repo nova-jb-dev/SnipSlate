@@ -68,7 +68,7 @@ public partial class App : Application
         menu.Items.Add("Photo Capture", null, (_, _) => _ = _coordinator?.StartPhotoCaptureAsync());
         menu.Items.Add("Video Capture", null, (_, _) => _ = _coordinator?.StartVideoCaptureAsync());
         menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
-        menu.Items.Add("Open Screenshots Folder", null, (_, _) => _coordinator?.Storage.OpenScreenshotsFolderInExplorer());
+        menu.Items.Add("Open Screenshots Folder", null, (_, _) => _coordinator?.OpenScreenshotsFolder());
         menu.Items.Add("Settings", null, (_, _) => _coordinator?.OpenSettings());
         menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
         menu.Items.Add("Exit SnipSlate", null, (_, _) => ShutdownApp());

@@ -2,6 +2,12 @@ using System.Windows;
 
 namespace SnipSlate.Models;
 
+public enum HideStyle
+{
+    Blur,
+    Redact
+}
+
 public sealed class AnnotationPointDto
 {
     public double X { get; set; }
@@ -29,6 +35,10 @@ public sealed class AnnotationItemDto
     public double TranslateY { get; set; }
 
     public bool IsFilled { get; set; }
+
+    public HideStyle HideStyle { get; set; } = HideStyle.Blur;
+    public int BlurStrength { get; set; } = 5;
+    public int BlurSeed { get; set; }
 
     public string Text { get; set; } = string.Empty;
     public List<AnnotationPointDto> Points { get; set; } = new();

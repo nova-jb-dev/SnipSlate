@@ -71,6 +71,8 @@ public class AppSettings
     public double FontSize { get; set; } = 18.0;
     public AnnotationToolType LastTool { get; set; } = AnnotationToolType.Arrow;
     public bool FillShapes { get; set; } = false;
+    public HideStyle HideStyle { get; set; } = HideStyle.Blur;
+    public int BlurStrength { get; set; } = 5;
 
     // Carousel & editor persistence
     public int CarouselLimit { get; set; } = 20;

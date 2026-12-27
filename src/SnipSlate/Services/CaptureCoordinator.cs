@@ -33,6 +33,12 @@ public sealed class CaptureCoordinator : IDisposable
     public SettingsService Settings => _settings;
     public CaptureStorageService Storage => _storage;
 
+    public void OpenScreenshotsFolder()
+    {
+        _editorWindow?.PersistCurrentImageState();
+        _storage.OpenScreenshotsFolderInExplorer();
+    }
+
     public void Initialize(bool startMinimizedToTray = false)
     {
         EnsureEditorWindow();

@@ -39,10 +39,10 @@ A fast, open-source Windows screen capture, scrolling capture, persistent annota
   - **Save MP4** to finalize a compressed H.264 `.mp4` (`libx264`, `yuv420p`, `+faststart`) in your screenshots folder and open it in the built-in player.
 
 ### Editor & Persistent Annotations
-- **Annotation Tools:** `Select`, `Arrow`, `Box` (Rectangle), `Circle` (Ellipse), `Line`, `Pen`, `Highlight`, `Text`, and `Blur` (pixelation redaction).
+- **Annotation Tools:** `Select`, `Arrow`, `Box` (Rectangle), `Circle` (Ellipse), `Line`, `Pen`, `Highlight`, `Text`, and `Hide` (**Blur** with adjustable strength 1–10, and **Redact** solid black fill). For passwords and numbers, use **Redact** so nothing underneath is left in the image you share.
 - **Live Styling:** 7 quick color swatches + Windows **Custom...** color dialog, adjustable **Stroke** width (`1–18`), and **Text** size (`10–48`). Selecting an existing annotation lets you recolor or resize it live.
 - **Non-Destructive & Persistent Edits:**
-  - Annotations save automatically when switching images, starting a new capture, saving, or closing—rendering the `.png` on disk while keeping editable vector metadata (`%LOCALAPPDATA%\SnipSlate\annotations`) and clean originals (`%LOCALAPPDATA%\SnipSlate\originals`).
+  - Annotations save automatically when switching images, starting a new capture, changing Hide marks, saving, or closing—rendering the `.png` on disk while keeping editable vector metadata (`%LOCALAPPDATA%\SnipSlate\annotations`). The untouched original stays in `%LOCALAPPDATA%\SnipSlate\originals` on your own PC so that marks can be edited later.
   - Re-opening an annotated image later (even after restarting SnipSlate) reloads every arrow, box, blur block, and text box as live draggable, editable, and deletable objects.
   - **Inline Text Editing:** Click with `Text` to type (`Esc` or `Ctrl+Enter` to commit); click with `Text` or double-click in `Select` mode to edit existing text.
   - **Delete Annotations:** Press `Delete`, click **🗑 Delete** in the toolbar, or right-click an annotation → **Delete Selected Annotation**.

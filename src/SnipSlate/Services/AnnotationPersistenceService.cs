@@ -19,10 +19,14 @@ public sealed class AnnotationPersistenceService
     private readonly string _originalsDir;
 
     public AnnotationPersistenceService()
-    {
-        var baseDir = Path.Combine(
+        : this(Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "SnipSlate");
+            "SnipSlate"))
+    {
+    }
+
+    public AnnotationPersistenceService(string baseDir)
+    {
         _annotationsDir = Path.Combine(baseDir, "annotations");
         _originalsDir = Path.Combine(baseDir, "originals");
         Directory.CreateDirectory(_annotationsDir);
@@ -71,6 +75,14 @@ public sealed class AnnotationPersistenceService
                 {
                     DeleteSidecarFiles(imageFilePath);
                     return null;
+                }
+            }
+
+            if (doc.Items is not null)
+            {
+                foreach (var item in doc.Items)
+                {
+                    SanitizeItem(item);
                 }
             }
 
@@ -129,6 +141,9 @@ public sealed class AnnotationPersistenceService
         if (!double.IsFinite(item.Height)) item.Height = 0;
         if (!double.IsFinite(item.TranslateX)) item.TranslateX = 0;
         if (!double.IsFinite(item.TranslateY)) item.TranslateY = 0;
+        item.BlurStrength = item.BlurStrength <= 0
+            ? HideRenderer.DefaultBlurStrength
+            : Math.Clamp(item.BlurStrength, HideRenderer.MinBlurStrength, HideRenderer.MaxBlurStrength);
 
         foreach (var pt in item.Points)
         {

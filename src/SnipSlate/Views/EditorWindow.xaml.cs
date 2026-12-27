@@ -1,4 +1,5 @@
 using System.IO;
+using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -57,6 +58,7 @@ public partial class EditorWindow : Window
     private string? _currentFilePath;
     private MediaKind? _currentKind;
     private BitmapSource? _loadedBitmap;
+    private byte[]? _loadedBitmapBgra32;
     private bool _hasCroppedChanges;
 
     // Annotation state
@@ -65,6 +67,10 @@ public partial class EditorWindow : Window
     private double _strokeWidth = 3.0;
     private double _fontSize = 18.0;
     private bool _fillShapes;
+    private HideStyle _hideStyle = HideStyle.Blur;
+    private int _blurStrength = HideRenderer.DefaultBlurStrength;
+    private long _lastHideDragRefreshTick;
+    private const long HideDragRefreshIntervalMs = 33;
     private bool _isInitializingControls = true;
 
     private bool _isDrawing;
@@ -93,7 +99,10 @@ public partial class EditorWindow : Window
         string ColorHex,
         double StrokeWidth,
         double FontSize,
-        bool IsFilled);
+        bool IsFilled,
+        HideStyle HideStyle,
+        int BlurStrength,
+        int BlurSeed);
 
     private readonly UndoHistory _history = new();
 
@@ -152,6 +161,9 @@ public partial class EditorWindow : Window
         FontSizeSlider.AddHandler(
             System.Windows.Controls.Primitives.Thumb.DragCompletedEvent,
             new System.Windows.Controls.Primitives.DragCompletedEventHandler((_, _) => CommitSliderStyleGesture()));
+        BlurStrengthSlider.AddHandler(
+            System.Windows.Controls.Primitives.Thumb.DragCompletedEvent,
+            new System.Windows.Controls.Primitives.DragCompletedEventHandler((_, _) => CommitSliderStyleGesture()));
 
         KeyDown += EditorWindow_KeyDown;
         Closing += EditorWindow_Closing;
@@ -185,7 +197,13 @@ public partial class EditorWindow : Window
         _fillShapes = s.FillShapes;
         FillShapeToggle.IsChecked = _fillShapes;
 
+        _hideStyle = s.HideStyle;
+        _blurStrength = Math.Clamp(s.BlurStrength, HideRenderer.MinBlurStrength, HideRenderer.MaxBlurStrength);
+        BlurStrengthSlider.Value = _blurStrength;
+        BlurStrengthValueText.Text = _blurStrength.ToString();
+
         SetActiveTool(s.LastTool);
+        UpdateHideControlsUi();
         _isInitializingControls = false;
     }
 
@@ -226,6 +244,8 @@ public partial class EditorWindow : Window
 
             var cleanBasePath = _annotations.ResolveCleanBaseImagePath(item.FilePath);
             _loadedBitmap = ImageHelpers.LoadBitmapImageUnlocked(cleanBasePath);
+            CacheLoadedBitmapPixels();
+            ClearSaveError();
             BaseImage.Source = _loadedBitmap;
             AnnotationSurface.Width = _loadedBitmap.PixelWidth;
             AnnotationSurface.Height = _loadedBitmap.PixelHeight;
@@ -404,6 +424,109 @@ public partial class EditorWindow : Window
             _settings.Current.LastTool = tool;
             _settings.Save();
         }
+
+        UpdateHideControlsUi();
+    }
+
+    private void UpdateHideControlsUi()
+    {
+        if (HideOptionsPanel is null) return;
+
+        bool selectedIsHide = _selectedElement is FrameworkElement fe &&
+                              fe.Tag is AnnotationItemDto selectedDto &&
+                              selectedDto.Tool == AnnotationToolType.Blur;
+
+        bool showHide = _activeTool == AnnotationToolType.Blur || selectedIsHide;
+        HideOptionsPanel.Visibility = showHide ? Visibility.Visible : Visibility.Collapsed;
+        if (!showHide) return;
+
+        HideStyle displayStyle = selectedIsHide
+            ? ((AnnotationItemDto)((FrameworkElement)_selectedElement!).Tag).HideStyle
+            : _hideStyle;
+        int displayStrength = selectedIsHide
+            ? Math.Clamp(((AnnotationItemDto)((FrameworkElement)_selectedElement!).Tag).BlurStrength,
+                HideRenderer.MinBlurStrength, HideRenderer.MaxBlurStrength)
+            : _blurStrength;
+
+        bool prevInit = _isInitializingControls;
+        _isInitializingControls = true;
+        HideModeBlurBtn.IsChecked = displayStyle == HideStyle.Blur;
+        HideModeRedactBtn.IsChecked = displayStyle == HideStyle.Redact;
+        BlurStrengthPanel.Visibility = displayStyle == HideStyle.Blur ? Visibility.Visible : Visibility.Collapsed;
+        BlurStrengthSlider.Value = displayStrength;
+        BlurStrengthValueText.Text = displayStrength.ToString();
+        HideHintText.Text = displayStyle == HideStyle.Blur
+            ? "For passwords and numbers, use Redact."
+            : "Nothing underneath is left in the image you share.";
+        _isInitializingControls = prevInit;
+    }
+
+    private void HideModeBlur_Click(object sender, RoutedEventArgs e) => SetHideStyle(HideStyle.Blur);
+
+    private void HideModeRedact_Click(object sender, RoutedEventArgs e) => SetHideStyle(HideStyle.Redact);
+
+    private void SetHideStyle(HideStyle style)
+    {
+        _hideStyle = style;
+        _settings.Current.HideStyle = style;
+        _settings.Save();
+
+        if (_selectedElement is System.Windows.Controls.Image hideImg &&
+            hideImg.Tag is AnnotationItemDto dto &&
+            dto.Tool == AnnotationToolType.Blur)
+        {
+            var before = CaptureStyleSnapshot(hideImg);
+            dto.HideStyle = style;
+            if (style == HideStyle.Blur && dto.BlurSeed == 0)
+            {
+                dto.BlurSeed = GenerateBlurSeed();
+            }
+            RefreshHideElement(hideImg, dto);
+            UpdateSelectionOutline();
+
+            var after = CaptureStyleSnapshot(hideImg);
+            if (before is not null && after is not null && after != before)
+            {
+                _history.Push(new ChangeStyleAction<UIElement, MarkStyleSnapshot>(
+                    hideImg, before, after, ApplyStyleSnapshot, involvesHideMark: true));
+                PersistCurrentImageState();
+            }
+        }
+
+        UpdateHideControlsUi();
+    }
+
+    private void BlurStrengthSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_isInitializingControls || BlurStrengthValueText is null) return;
+        int strength = Math.Clamp((int)Math.Round(e.NewValue), HideRenderer.MinBlurStrength, HideRenderer.MaxBlurStrength);
+        _blurStrength = strength;
+        BlurStrengthValueText.Text = strength.ToString();
+        _settings.Current.BlurStrength = strength;
+        _settings.Save();
+
+        if (_selectedElement is System.Windows.Controls.Image hideImg &&
+            hideImg.Tag is AnnotationItemDto dto &&
+            dto.Tool == AnnotationToolType.Blur)
+        {
+            var before = !_isSliderGestureActive ? CaptureStyleSnapshot(hideImg) : null;
+            dto.BlurStrength = strength;
+            if (dto.HideStyle == HideStyle.Blur)
+            {
+                RefreshHideElement(hideImg, dto);
+            }
+
+            if (before is not null)
+            {
+                var after = CaptureStyleSnapshot(hideImg);
+                if (after is not null && after != before)
+                {
+                    _history.Push(new ChangeStyleAction<UIElement, MarkStyleSnapshot>(
+                        hideImg, before, after, ApplyStyleSnapshot, involvesHideMark: true));
+                    PersistCurrentImageState();
+                }
+            }
+        }
     }
 
     private void ToolButton_Click(object sender, RoutedEventArgs e)
@@ -511,8 +634,13 @@ public partial class EditorWindow : Window
         var after = CaptureStyleSnapshot(target);
         if (after is not null && after != before)
         {
+            bool involvesHide = IsHideElement(target);
             _history.Push(new ChangeStyleAction<UIElement, MarkStyleSnapshot>(
-                target, before, after, ApplyStyleSnapshot, IsHideElement(target)));
+                target, before, after, ApplyStyleSnapshot, involvesHide));
+            if (involvesHide)
+            {
+                PersistCurrentImageState();
+            }
         }
     }
 
@@ -675,13 +803,20 @@ public partial class EditorWindow : Window
                 break;
 
             case AnnotationToolType.Blur:
-                _activeDraftElement = new Rectangle
-                {
-                    Stroke = new SolidColorBrush(Color.FromArgb(180, 148, 163, 184)),
-                    StrokeThickness = 1.5,
-                    StrokeDashArray = new DoubleCollection { 4, 3 },
-                    Fill = new SolidColorBrush(Color.FromArgb(140, 15, 23, 42))
-                };
+                _activeDraftElement = _hideStyle == HideStyle.Redact
+                    ? new Rectangle
+                    {
+                        Stroke = Brushes.Black,
+                        StrokeThickness = 0,
+                        Fill = Brushes.Black
+                    }
+                    : new Rectangle
+                    {
+                        Stroke = new SolidColorBrush(Color.FromArgb(180, 148, 163, 184)),
+                        StrokeThickness = 1.5,
+                        StrokeDashArray = new DoubleCollection { 4, 3 },
+                        Fill = new SolidColorBrush(Color.FromArgb(140, 15, 23, 42))
+                    };
                 Canvas.SetLeft(_activeDraftElement, pos.X);
                 Canvas.SetTop(_activeDraftElement, pos.Y);
                 break;
@@ -707,6 +842,17 @@ public partial class EditorWindow : Window
             {
                 _dragMoveTotalDx += dx;
                 _dragMoveTotalDy += dy;
+            }
+            if (_selectedElement is System.Windows.Controls.Image hideImg &&
+                hideImg.Tag is AnnotationItemDto hideDto &&
+                hideDto.Tool == AnnotationToolType.Blur)
+            {
+                long now = Environment.TickCount64;
+                if (hideDto.HideStyle == HideStyle.Redact || now - _lastHideDragRefreshTick >= HideDragRefreshIntervalMs)
+                {
+                    _lastHideDragRefreshTick = now;
+                    RefreshHideElement(hideImg, hideDto);
+                }
             }
             UpdateSelectionOutline();
             return;
@@ -757,11 +903,12 @@ public partial class EditorWindow : Window
         if (_activeTool == AnnotationToolType.Select)
         {
             if (AnnotationCanvas.IsMouseCaptured) AnnotationCanvas.ReleaseMouseCapture();
-            if (_selectedElement is System.Windows.Controls.Image blurImg &&
-                blurImg.Tag is AnnotationItemDto blurDto &&
-                blurDto.Tool == AnnotationToolType.Blur)
+            if (_selectedElement is System.Windows.Controls.Image hideImg &&
+                hideImg.Tag is AnnotationItemDto hideDto &&
+                hideDto.Tool == AnnotationToolType.Blur)
             {
-                RefreshBlurBlockPixels(blurImg, blurDto);
+                RefreshHideElement(hideImg, hideDto);
+                UpdateSelectionOutline();
             }
 
             if (_dragMoveElement is not null &&
@@ -770,8 +917,13 @@ public partial class EditorWindow : Window
                 var movedEl = _dragMoveElement;
                 double dx = _dragMoveTotalDx;
                 double dy = _dragMoveTotalDy;
+                bool involvesHide = IsHideElement(movedEl);
                 _history.Push(new MoveMarkAction<UIElement>(
-                    movedEl, dx, dy, ApplyMoveDeltaFromHistory, IsHideElement(movedEl)));
+                    movedEl, dx, dy, ApplyMoveDeltaFromHistory, involvesHide));
+                if (involvesHide)
+                {
+                    PersistCurrentImageState();
+                }
             }
 
             _dragMoveElement = null;
@@ -791,26 +943,25 @@ public partial class EditorWindow : Window
                 AnnotationCanvas.Children.Remove(draftRect);
 
                 if (double.IsFinite(draftRect.Width) && double.IsFinite(draftRect.Height) &&
-                    draftRect.Width >= 6 && draftRect.Height >= 6)
+                    draftRect.Width >= 4 && draftRect.Height >= 4)
                 {
-                    var blurRegion = new Rect(
-                        FiniteOrZero(Canvas.GetLeft(draftRect)),
-                        FiniteOrZero(Canvas.GetTop(draftRect)),
-                        draftRect.Width,
-                        draftRect.Height);
-                    var pixelated = CreatePixelatedBlock(blurRegion);
-                    if (pixelated is not null)
+                    var hideDto = new AnnotationItemDto
                     {
-                        pixelated.Tag = new AnnotationItemDto
-                        {
-                            Tool = AnnotationToolType.Blur,
-                            Left = blurRegion.Left,
-                            Top = blurRegion.Top,
-                            Width = blurRegion.Width,
-                            Height = blurRegion.Height
-                        };
-                        InsertAnnotationAt(pixelated, GetAnnotationCount());
-                        PushAddUndo(pixelated);
+                        Tool = AnnotationToolType.Blur,
+                        HideStyle = _hideStyle,
+                        BlurStrength = _blurStrength,
+                        BlurSeed = GenerateBlurSeed(),
+                        Left = FiniteOrZero(Canvas.GetLeft(draftRect)),
+                        Top = FiniteOrZero(Canvas.GetTop(draftRect)),
+                        Width = draftRect.Width,
+                        Height = draftRect.Height
+                    };
+                    var hideElement = CreateHideElement(hideDto);
+                    if (hideElement is not null)
+                    {
+                        InsertAnnotationAt(hideElement, GetAnnotationCount());
+                        PushAddUndo(hideElement);
+                        PersistCurrentImageState();
                     }
                 }
             }
@@ -832,46 +983,98 @@ public partial class EditorWindow : Window
         _activePolyline = null;
     }
 
-    private void RefreshBlurBlockPixels(System.Windows.Controls.Image img, AnnotationItemDto dto)
-    {
-        if (_loadedBitmap is null) return;
-        double left = Canvas.GetLeft(img);
-        double top = Canvas.GetTop(img);
-        dto.Left = double.IsNaN(left) ? 0 : left;
-        dto.Top = double.IsNaN(top) ? 0 : top;
+    private static int GenerateBlurSeed() => RandomNumberGenerator.GetInt32(1, int.MaxValue);
 
-        var block = CreatePixelatedBlock(new Rect(dto.Left, dto.Top, img.Width, img.Height));
-        if (block is not null)
+    private void CacheLoadedBitmapPixels()
+    {
+        if (_loadedBitmap is null)
         {
-            img.Source = block.Source;
+            _loadedBitmapBgra32 = null;
+            return;
         }
+
+        int w = _loadedBitmap.PixelWidth;
+        int h = _loadedBitmap.PixelHeight;
+        if (w <= 0 || h <= 0)
+        {
+            _loadedBitmapBgra32 = null;
+            return;
+        }
+
+        BitmapSource bgraSource = _loadedBitmap.Format == PixelFormats.Bgra32
+            ? _loadedBitmap
+            : new FormatConvertedBitmap(_loadedBitmap, PixelFormats.Bgra32, null, 0);
+
+        int stride = w * 4;
+        var pixels = new byte[h * stride];
+        bgraSource.CopyPixels(pixels, stride, 0);
+        _loadedBitmapBgra32 = pixels;
     }
 
-    private System.Windows.Controls.Image? CreatePixelatedBlock(Rect region)
+    private System.Windows.Controls.Image? CreateHideElement(AnnotationItemDto dto)
     {
         if (_loadedBitmap is null) return null;
-        int x = Math.Clamp((int)region.X, 0, _loadedBitmap.PixelWidth - 1);
-        int y = Math.Clamp((int)region.Y, 0, _loadedBitmap.PixelHeight - 1);
-        int w = Math.Clamp((int)region.Width, 1, _loadedBitmap.PixelWidth - x);
-        int h = Math.Clamp((int)region.Height, 1, _loadedBitmap.PixelHeight - y);
 
-        var cropped = new CroppedBitmap(_loadedBitmap, new Int32Rect(x, y, w, h));
-        int blockSize = 10;
-        int smallW = Math.Max(1, w / blockSize);
-        int smallH = Math.Max(1, h / blockSize);
+        var bounds = HideRenderer.ComputePixelBounds(
+            dto.Left, dto.Top, dto.Width, dto.Height,
+            _loadedBitmap.PixelWidth, _loadedBitmap.PixelHeight);
+        if (bounds.IsEmpty) return null;
 
-        var downscaled = new TransformedBitmap(cropped, new ScaleTransform(smallW / (double)w, smallH / (double)h));
         var img = new System.Windows.Controls.Image
         {
-            Source = downscaled,
-            Width = w,
-            Height = h,
-            Stretch = Stretch.Fill
+            Stretch = Stretch.Fill,
+            SnapsToDevicePixels = true,
+            Tag = dto
         };
         RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.NearestNeighbor);
-        Canvas.SetLeft(img, x);
-        Canvas.SetTop(img, y);
+        RenderOptions.SetEdgeMode(img, EdgeMode.Aliased);
+        RefreshHideElement(img, dto);
         return img;
+    }
+
+    private void RefreshHideElement(System.Windows.Controls.Image img, AnnotationItemDto dto)
+    {
+        if (_loadedBitmap is null) return;
+        if (_loadedBitmapBgra32 is null) CacheLoadedBitmapPixels();
+
+        int imgW = _loadedBitmap.PixelWidth;
+        int imgH = _loadedBitmap.PixelHeight;
+        var bounds = HideRenderer.ComputePixelBounds(dto.Left, dto.Top, dto.Width, dto.Height, imgW, imgH);
+
+        Canvas.SetLeft(img, bounds.X);
+        Canvas.SetTop(img, bounds.Y);
+        img.Width = bounds.Width;
+        img.Height = bounds.Height;
+
+        if (bounds.IsEmpty)
+        {
+            img.Source = null;
+            return;
+        }
+
+        byte[] rendered;
+        if (dto.HideStyle == HideStyle.Redact)
+        {
+            rendered = HideRenderer.RenderRedactBgra32(bounds.Width, bounds.Height);
+        }
+        else
+        {
+            int strength = dto.BlurStrength <= 0
+                ? HideRenderer.DefaultBlurStrength
+                : Math.Clamp(dto.BlurStrength, HideRenderer.MinBlurStrength, HideRenderer.MaxBlurStrength);
+            dto.BlurStrength = strength;
+
+            byte[] regionPixels = _loadedBitmapBgra32 is not null
+                ? HideRenderer.ExtractRegionBgra32(_loadedBitmapBgra32, imgW, imgH, bounds)
+                : HideRenderer.RenderRedactBgra32(bounds.Width, bounds.Height);
+
+            rendered = HideRenderer.RenderBlurBgra32(regionPixels, bounds.Width, bounds.Height, strength, dto.BlurSeed);
+        }
+
+        var wb = new WriteableBitmap(bounds.Width, bounds.Height, 96, 96, PixelFormats.Bgra32, null);
+        wb.WritePixels(new Int32Rect(0, 0, bounds.Width, bounds.Height), rendered, bounds.Width * 4, 0);
+        wb.Freeze();
+        img.Source = wb;
     }
 
     private System.Windows.Controls.TextBox CreateInlineTextBox(
@@ -1118,6 +1321,17 @@ public partial class EditorWindow : Window
                     dto.TranslateY = tt.Y;
                 }
             }
+            else if (dto.Tool == AnnotationToolType.Blur)
+            {
+                // Preserve exact logical rect (dto.Left/Top/Width/Height) rather than clipped visual bounds
+                dto.Left = FiniteOrZero(dto.Left);
+                dto.Top = FiniteOrZero(dto.Top);
+                dto.Width = FiniteOrZero(dto.Width);
+                dto.Height = FiniteOrZero(dto.Height);
+                dto.BlurStrength = dto.BlurStrength <= 0
+                    ? HideRenderer.DefaultBlurStrength
+                    : Math.Clamp(dto.BlurStrength, HideRenderer.MinBlurStrength, HideRenderer.MaxBlurStrength);
+            }
             else
             {
                 dto.Left = FiniteOrZero(Canvas.GetLeft(fe));
@@ -1179,9 +1393,12 @@ public partial class EditorWindow : Window
 
             case AnnotationToolType.Blur:
             {
-                var blur = CreatePixelatedBlock(new Rect(dto.Left, dto.Top, safeW, safeH));
-                if (blur is not null) blur.Tag = dto;
-                return blur;
+                dto.Width = safeW;
+                dto.Height = safeH;
+                dto.BlurStrength = dto.BlurStrength <= 0
+                    ? HideRenderer.DefaultBlurStrength
+                    : Math.Clamp(dto.BlurStrength, HideRenderer.MinBlurStrength, HideRenderer.MaxBlurStrength);
+                return CreateHideElement(dto);
             }
 
             case AnnotationToolType.Rectangle:
@@ -1274,62 +1491,89 @@ public partial class EditorWindow : Window
         }
     }
 
-    public void PersistCurrentImageState()
+    public bool PersistCurrentImageState()
     {
         if (_currentKind != MediaKind.Image || string.IsNullOrWhiteSpace(_currentFilePath) || _loadedBitmap is null)
         {
-            return;
+            return true;
         }
 
-        // Commit any focused text box first
-        if (_editingTextBox is not null && AnnotationCanvas.Children.Contains(_editingTextBox))
+        try
         {
-            CommitTextEdit(_editingTextBox);
-        }
-        else if (Keyboard.FocusedElement is System.Windows.Controls.TextBox focusedTb &&
-            AnnotationCanvas.Children.Contains(focusedTb))
-        {
-            CommitTextEdit(focusedTb);
-        }
-
-        var items = SerializeCanvasAnnotations();
-        if (items.Count > 0)
-        {
-            if (_hasCroppedChanges)
+            // Commit any focused text box first
+            if (_editingTextBox is not null && AnnotationCanvas.Children.Contains(_editingTextBox))
             {
-                _annotations.SaveOriginalBackup(_currentFilePath, _loadedBitmap);
+                CommitTextEdit(_editingTextBox);
             }
-            else
+            else if (Keyboard.FocusedElement is System.Windows.Controls.TextBox focusedTb &&
+                AnnotationCanvas.Children.Contains(focusedTb))
             {
-                _annotations.EnsureOriginalBackupExists(_currentFilePath);
+                CommitTextEdit(focusedTb);
             }
 
-            var rtb = RenderAnnotatedBitmap();
-            if (rtb is not null)
+            var items = SerializeCanvasAnnotations();
+            if (items.Count > 0)
             {
-                ImageHelpers.SaveBitmapSourceAsPng(rtb, _currentFilePath);
-            }
-            long fileSize = File.Exists(_currentFilePath) ? new FileInfo(_currentFilePath).Length : 0;
-            _annotations.SaveAnnotations(_currentFilePath, items, fileSize);
-        }
-        else if (_hasCroppedChanges)
-        {
-            ImageHelpers.SaveBitmapSourceAsPng(_loadedBitmap, _currentFilePath);
-            _annotations.DeleteSidecarFiles(_currentFilePath);
-        }
-        else if (_annotations.LoadAnnotations(_currentFilePath) is not null)
-        {
-            _annotations.ClearAnnotationsAndRestoreOriginal(_currentFilePath);
-        }
+                if (_hasCroppedChanges)
+                {
+                    _annotations.SaveOriginalBackup(_currentFilePath, _loadedBitmap);
+                }
+                else
+                {
+                    _annotations.EnsureOriginalBackupExists(_currentFilePath);
+                }
 
-        _hasCroppedChanges = false;
+                var rtb = RenderAnnotatedBitmap();
+                if (rtb is not null)
+                {
+                    ImageHelpers.SaveBitmapSourceAsPng(rtb, _currentFilePath);
+                }
+                long fileSize = File.Exists(_currentFilePath) ? new FileInfo(_currentFilePath).Length : 0;
+                _annotations.SaveAnnotations(_currentFilePath, items, fileSize);
+            }
+            else if (_hasCroppedChanges)
+            {
+                ImageHelpers.SaveBitmapSourceAsPng(_loadedBitmap, _currentFilePath);
+                _annotations.DeleteSidecarFiles(_currentFilePath);
+            }
+            else if (_annotations.LoadAnnotations(_currentFilePath) is not null)
+            {
+                _annotations.ClearAnnotationsAndRestoreOriginal(_currentFilePath);
+            }
+
+            _hasCroppedChanges = false;
+            ClearSaveError();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            CrashLogger.Log("PersistCurrentImageState", ex);
+            ShowSaveError($"Could not save {System.IO.Path.GetFileName(_currentFilePath)}: {ex.Message}");
+            return false;
+        }
     }
+
+    private void ShowSaveError(string message)
+    {
+        SaveErrorText.Text = message;
+        SaveErrorBanner.Visibility = Visibility.Visible;
+        StatusText.Text = message;
+    }
+
+    private void ClearSaveError()
+    {
+        SaveErrorBanner.Visibility = Visibility.Collapsed;
+        SaveErrorText.Text = string.Empty;
+    }
+
+    private void DismissSaveError_Click(object sender, RoutedEventArgs e) => ClearSaveError();
 
     private void SelectElement(UIElement? el)
     {
         _selectedElement = el;
         DeleteSelectedBtn.IsEnabled = el is not null;
         UpdateSelectionOutline();
+        UpdateHideControlsUi();
     }
 
     private void UpdateSelectionOutline()
@@ -1370,12 +1614,13 @@ public partial class EditorWindow : Window
 
     private void ApplyColorToElement(UIElement el, string hex, Color color)
     {
-        var brush = new SolidColorBrush(color);
         if (el is FrameworkElement fe && fe.Tag is AnnotationItemDto dto)
         {
+            if (dto.Tool == AnnotationToolType.Blur) return;
             dto.ColorHex = hex;
         }
 
+        var brush = new SolidColorBrush(color);
         switch (el)
         {
             case System.Windows.Shapes.Path path:
@@ -1399,7 +1644,10 @@ public partial class EditorWindow : Window
 
     private void ApplyFillToElement(UIElement el, bool isFilled)
     {
-        if (el is not (Rectangle or Ellipse) || el is not Shape shape || shape.Tag is not AnnotationItemDto dto)
+        if (el is not (Rectangle or Ellipse) ||
+            el is not Shape shape ||
+            shape.Tag is not AnnotationItemDto dto ||
+            dto.Tool == AnnotationToolType.Blur)
         {
             return;
         }
@@ -1414,6 +1662,7 @@ public partial class EditorWindow : Window
     {
         if (el is FrameworkElement fe && fe.Tag is AnnotationItemDto dto)
         {
+            if (dto.Tool == AnnotationToolType.Blur) return;
             dto.StrokeWidth = width;
             if (dto.Tool == AnnotationToolType.Arrow && el is System.Windows.Shapes.Path arrowPath)
             {
@@ -1443,9 +1692,15 @@ public partial class EditorWindow : Window
         int idx = GetAnnotationIndex(target);
         if (idx < 0) return;
 
+        bool involvesHide = IsHideElement(target);
         RemoveAnnotationElement(target);
         _history.Push(new DeleteMarkAction<UIElement>(
-            target, idx, InsertAnnotationAt, RemoveAnnotationElement, IsHideElement(target)));
+            target, idx, InsertAnnotationAt, RemoveAnnotationElement, involvesHide));
+
+        if (involvesHide)
+        {
+            PersistCurrentImageState();
+        }
     }
 
     private void DeleteSelectedAnnotation_Click(object sender, RoutedEventArgs e) => DeleteSelectedAnnotation();
@@ -1492,7 +1747,7 @@ public partial class EditorWindow : Window
         return null;
     }
 
-    private static void MoveAnnotationElement(UIElement el, double dx, double dy)
+    private void MoveAnnotationElement(UIElement el, double dx, double dy)
     {
         if (el is Line line)
         {
@@ -1534,6 +1789,25 @@ public partial class EditorWindow : Window
             {
                 pathDto.TranslateX = t.X;
                 pathDto.TranslateY = t.Y;
+            }
+            return;
+        }
+
+        if (el is System.Windows.Controls.Image hideImg &&
+            hideImg.Tag is AnnotationItemDto hideDto &&
+            hideDto.Tool == AnnotationToolType.Blur)
+        {
+            hideDto.Left += dx;
+            hideDto.Top += dy;
+            if (_loadedBitmap is not null)
+            {
+                var bounds = HideRenderer.ComputePixelBounds(
+                    hideDto.Left, hideDto.Top, hideDto.Width, hideDto.Height,
+                    _loadedBitmap.PixelWidth, _loadedBitmap.PixelHeight);
+                Canvas.SetLeft(hideImg, bounds.X);
+                Canvas.SetTop(hideImg, bounds.Y);
+                hideImg.Width = bounds.Width;
+                hideImg.Height = bounds.Height;
             }
             return;
         }
@@ -1609,11 +1883,31 @@ public partial class EditorWindow : Window
     private MarkStyleSnapshot? CaptureStyleSnapshot(UIElement el)
     {
         if (el is not FrameworkElement fe || fe.Tag is not AnnotationItemDto dto) return null;
-        return new MarkStyleSnapshot(dto.ColorHex, dto.StrokeWidth, dto.FontSize, dto.IsFilled);
+        return new MarkStyleSnapshot(
+            dto.ColorHex,
+            dto.StrokeWidth,
+            dto.FontSize,
+            dto.IsFilled,
+            dto.HideStyle,
+            dto.BlurStrength,
+            dto.BlurSeed);
     }
 
     private void ApplyStyleSnapshot(UIElement el, MarkStyleSnapshot snap)
     {
+        if (el is System.Windows.Controls.Image hideImg &&
+            hideImg.Tag is AnnotationItemDto hideDto &&
+            hideDto.Tool == AnnotationToolType.Blur)
+        {
+            hideDto.HideStyle = snap.HideStyle;
+            hideDto.BlurStrength = snap.BlurStrength;
+            hideDto.BlurSeed = snap.BlurSeed;
+            RefreshHideElement(hideImg, hideDto);
+            UpdateSelectionOutline();
+            UpdateHideControlsUi();
+            return;
+        }
+
         var color = ImageHelpers.ParseHexColor(snap.ColorHex, _activeColor);
         ApplyColorToElement(el, snap.ColorHex, color);
         ApplyFillToElement(el, snap.IsFilled);
@@ -1641,11 +1935,11 @@ public partial class EditorWindow : Window
     private void ApplyMoveDeltaFromHistory(UIElement el, double dx, double dy)
     {
         MoveAnnotationElement(el, dx, dy);
-        if (el is System.Windows.Controls.Image blurImg &&
-            blurImg.Tag is AnnotationItemDto blurDto &&
-            blurDto.Tool == AnnotationToolType.Blur)
+        if (el is System.Windows.Controls.Image hideImg &&
+            hideImg.Tag is AnnotationItemDto hideDto &&
+            hideDto.Tool == AnnotationToolType.Blur)
         {
-            RefreshBlurBlockPixels(blurImg, blurDto);
+            RefreshHideElement(hideImg, hideDto);
         }
         UpdateSelectionOutline();
     }
@@ -1691,7 +1985,11 @@ public partial class EditorWindow : Window
         {
             CommitTextEdit(_editingTextBox);
         }
-        _history.Undo();
+        var action = _history.Undo();
+        if (action is not null && action.InvolvesHideMark)
+        {
+            PersistCurrentImageState();
+        }
     }
 
     private void Redo_Click(object sender, RoutedEventArgs e)
@@ -1700,7 +1998,11 @@ public partial class EditorWindow : Window
         {
             CommitTextEdit(_editingTextBox);
         }
-        _history.Redo();
+        var action = _history.Redo();
+        if (action is not null && action.InvolvesHideMark)
+        {
+            PersistCurrentImageState();
+        }
     }
 
     private void ClearAnnotations_Click(object sender, RoutedEventArgs e)
@@ -1722,6 +2024,11 @@ public partial class EditorWindow : Window
 
         _history.Push(new ClearMarksAction<UIElement>(
             snapshot, InsertAnnotationAt, RemoveAnnotationElement, hadHide));
+
+        if (hadHide)
+        {
+            PersistCurrentImageState();
+        }
     }
 
     // --- Interactive Crop ---
@@ -1979,11 +2286,16 @@ public partial class EditorWindow : Window
         _hasCroppedChanges = true;
         ExitCropMode();
         ApplyBaseBitmap(materialized, -x, -y);
+        if (hadHide)
+        {
+            PersistCurrentImageState();
+        }
     }
 
     private void ApplyBaseBitmap(BitmapSource bitmap, int shiftX, int shiftY)
     {
         _loadedBitmap = bitmap;
+        CacheLoadedBitmapPixels();
         BaseImage.Source = _loadedBitmap;
         AnnotationSurface.Width = _loadedBitmap.PixelWidth;
         AnnotationSurface.Height = _loadedBitmap.PixelHeight;
@@ -1995,12 +2307,18 @@ public partial class EditorWindow : Window
         AnnotationSurface.InvalidateArrange();
         (AnnotationSurface.Parent as UIElement)?.InvalidateMeasure();
 
-        if (shiftX != 0 || shiftY != 0)
+        foreach (UIElement child in AnnotationCanvas.Children)
         {
-            foreach (UIElement child in AnnotationCanvas.Children)
+            if (child == _selectionOutlineRect) continue;
+            if (shiftX != 0 || shiftY != 0)
             {
-                if (child == _selectionOutlineRect) continue;
                 MoveAnnotationElement(child, shiftX, shiftY);
+            }
+            if (child is System.Windows.Controls.Image hideImg &&
+                hideImg.Tag is AnnotationItemDto hideDto &&
+                hideDto.Tool == AnnotationToolType.Blur)
+            {
+                RefreshHideElement(hideImg, hideDto);
             }
         }
 
@@ -2080,9 +2398,11 @@ public partial class EditorWindow : Window
     private void SaveCurrentImage()
     {
         if (_currentKind != MediaKind.Image || string.IsNullOrWhiteSpace(_currentFilePath)) return;
-        PersistCurrentImageState();
-        RefreshCarousel();
-        StatusText.Text = $"Saved changes to {System.IO.Path.GetFileName(_currentFilePath)}";
+        if (PersistCurrentImageState())
+        {
+            RefreshCarousel();
+            StatusText.Text = $"Saved changes to {System.IO.Path.GetFileName(_currentFilePath)}";
+        }
     }
 
     private void CopyImage_Click(object sender, RoutedEventArgs e) => CopyCurrentImageToClipboard();
@@ -2111,6 +2431,7 @@ public partial class EditorWindow : Window
 
     private void OpenInExplorer_Click(object sender, RoutedEventArgs e)
     {
+        PersistCurrentImageState();
         if (!string.IsNullOrWhiteSpace(_currentFilePath))
         {
             _storage.OpenFileSelectedInExplorer(_currentFilePath);
@@ -2150,6 +2471,7 @@ public partial class EditorWindow : Window
             _currentFilePath = null;
             _currentKind = null;
             _loadedBitmap = null;
+            _loadedBitmapBgra32 = null;
             BaseImage.Source = null;
             ClearAnnotationCanvas();
         }
@@ -2378,6 +2700,7 @@ public partial class EditorWindow : Window
 
     private void CarouselOpenInExplorer_Click(object sender, RoutedEventArgs e)
     {
+        PersistCurrentImageState();
         var path = GetCarouselPathFromMenuItem(sender);
         if (!string.IsNullOrWhiteSpace(path))
         {
@@ -2394,10 +2717,15 @@ public partial class EditorWindow : Window
         }
     }
 
-    private void OpenScreenshotsFolder_Click(object sender, RoutedEventArgs e) => _storage.OpenScreenshotsFolderInExplorer();
+    private void OpenScreenshotsFolder_Click(object sender, RoutedEventArgs e)
+    {
+        PersistCurrentImageState();
+        _storage.OpenScreenshotsFolderInExplorer();
+    }
 
     private void OpenLibrary_Click(object sender, RoutedEventArgs e)
     {
+        PersistCurrentImageState();
         var lib = new LibraryWindow(_storage) { Owner = this };
         if (lib.ShowDialog() == true && !string.IsNullOrWhiteSpace(lib.SelectedFilePath))
         {
