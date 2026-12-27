@@ -65,6 +65,20 @@ public partial class EditorWindow : Window
     internal bool HasCroppedChangesForTesting { get => _hasCroppedChanges; set => _hasCroppedChanges = value; }
     internal bool IsSaveErrorVisibleForTesting => SaveErrorBanner.Visibility == Visibility.Visible;
     internal int AnnotationCountForTesting => GetAnnotationCount();
+    internal int UndoCountForTesting => _history.UndoCount;
+    internal int RedoCountForTesting => _history.RedoCount;
+    internal bool IsEditingTextForTesting => _editingTextBox is not null;
+    internal IReadOnlyList<UIElement> GetAnnotationsForTesting() => GetAnnotationList();
+
+    internal System.Windows.Controls.TextBox CreateTextMarkForTesting(Point pos)
+        => CreateInlineTextBox(pos, string.Empty, _activeColor, _fontSize, startEditing: true);
+
+    internal void CommitTextEditForTesting(System.Windows.Controls.TextBox tb) => CommitTextEdit(tb);
+    internal void SelectElementForTesting(UIElement? el) => SelectElement(el);
+    internal void DeleteSelectedForTesting() => DeleteSelectedAnnotation();
+    internal void ClearAnnotationsForTesting() => ClearAnnotations_Click(this, new RoutedEventArgs());
+    internal void UndoForTesting() => Undo_Click(this, new RoutedEventArgs());
+    internal void RedoForTesting() => Redo_Click(this, new RoutedEventArgs());
 
     // Annotation state
     private AnnotationToolType _activeTool = AnnotationToolType.Arrow;
@@ -1299,8 +1313,14 @@ public partial class EditorWindow : Window
 
         if (startEditing)
         {
+            RoutedEventHandler? onFirstLoaded = null;
+            onFirstLoaded = (_, _) =>
+            {
+                tb.Loaded -= onFirstLoaded;
+                EnterEditMode(isNew: true);
+            };
+            tb.Loaded += onFirstLoaded;
             InsertAnnotationAt(tb, GetAnnotationCount());
-            tb.Loaded += (_, _) => EnterEditMode(isNew: true);
         }
 
         return tb;
