@@ -236,6 +236,11 @@ public partial class EditorWindow : Window, IDisposable
         MoveToolsBtn.Visibility == Visibility.Collapsed;
     internal double ToolButtonHeightForTesting => ToolArrow.Height;
     internal double ToolButtonWidthForTesting => ToolArrow.Width;
+    internal Thickness ToolSelectionCornersMarginForTesting =>
+        ToolArrow.Template.FindName("SelectionCorners", ToolArrow) is FrameworkElement fe
+            ? fe.Margin
+            : new Thickness(double.NaN);
+    internal double CapturesListHeightForTesting => CarouselScrollViewer.ActualHeight;
     internal IReadOnlyList<UIElement> GetAnnotationsForTesting() => GetAnnotationList();
 
     internal TextBox CreateTextMarkForTesting(Point pos)
@@ -763,6 +768,7 @@ public partial class EditorWindow : Window, IDisposable
             CapturesContainer.BorderThickness = new Thickness(1, 0, 0, 0);
 
             CapturesHeaderRow.Height = GridLength.Auto;
+            CapturesListRow.Height = new GridLength(1, GridUnitType.Star);
             CapturesHeaderCol.Width = new GridLength(1, GridUnitType.Star);
             CapturesListCol.Width = new GridLength(0);
             Grid.SetRow(CapturesHeaderPanel, 0);
@@ -778,13 +784,13 @@ public partial class EditorWindow : Window, IDisposable
 
             Grid.SetRow(CarouselScrollViewer, 1);
             Grid.SetColumn(CarouselScrollViewer, 0);
-            CarouselItemsControl.Margin = new Thickness(16, 6, 16, 16);
+            CarouselItemsControl.Margin = new Thickness(10, 0, 10, 10);
 
             CarouselOrientation = Orientation.Vertical;
             ThumbnailWidth = 148;
             ThumbnailHeight = 87;
-            GroupMargin = new Thickness(0, 0, 0, 18);
-            CardMargin = new Thickness(0, 0, 0, 14);
+            GroupMargin = new Thickness(0, 0, 0, 14);
+            CardMargin = new Thickness(0, 0, 0, 8);
             CarouselScrollViewer.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
             CarouselScrollViewer.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
 
@@ -802,6 +808,7 @@ public partial class EditorWindow : Window, IDisposable
             CapturesContainer.BorderThickness = new Thickness(0, 1, 0, 0);
 
             CapturesHeaderRow.Height = new GridLength(1, GridUnitType.Star);
+            CapturesListRow.Height = new GridLength(0);
             CapturesHeaderCol.Width = new GridLength(124);
             CapturesListCol.Width = new GridLength(1, GridUnitType.Star);
             Grid.SetRow(CapturesHeaderPanel, 0);
@@ -817,13 +824,13 @@ public partial class EditorWindow : Window, IDisposable
 
             Grid.SetRow(CarouselScrollViewer, 0);
             Grid.SetColumn(CarouselScrollViewer, 1);
-            CarouselItemsControl.Margin = new Thickness(8, 10, 16, 6);
+            CarouselItemsControl.Margin = new Thickness(4, 6, 10, 2);
 
             CarouselOrientation = Orientation.Horizontal;
             ThumbnailWidth = 118;
             ThumbnailHeight = 69;
-            GroupMargin = new Thickness(0, 0, 18, 0);
-            CardMargin = new Thickness(0, 0, 14, 0);
+            GroupMargin = new Thickness(0, 0, 12, 0);
+            CardMargin = new Thickness(0, 0, 2, 0);
             CarouselScrollViewer.HorizontalScrollBarVisibility = ScrollBarVisibility.Auto;
             CarouselScrollViewer.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
 

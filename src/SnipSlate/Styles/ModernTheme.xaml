@@ -230,15 +230,16 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToggleButton">
-                    <Grid ClipToBounds="False">
+                    <Grid>
                         <Border x:Name="RootBorder"
+                                Margin="2"
                                 Background="{TemplateBinding Background}"
-                                SnapsToDevicePixels="True">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
+                                SnapsToDevicePixels="True"/>
+                        <ContentPresenter HorizontalAlignment="Center"
+                                          VerticalAlignment="Center"/>
                         <ContentControl x:Name="SelectionCorners"
                                         Template="{StaticResource CornerBracketOverlay}"
-                                        Margin="-2"
+                                        Margin="0"
                                         Visibility="Collapsed"
                                         IsHitTestVisible="False"/>
                     </Grid>

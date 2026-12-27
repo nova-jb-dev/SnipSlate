@@ -372,6 +372,7 @@ public sealed class Stage2EditorTests : IDisposable
                 Assert.True(editor.WideControlsVisibleForTesting);
                 Assert.Equal(44, editor.ToolButtonHeightForTesting);
                 Assert.Equal(56, editor.ToolButtonWidthForTesting);
+                Assert.Equal(new Thickness(0), editor.ToolSelectionCornersMarginForTesting);
 
                 // Minimum size (860 x 560) across all 4 layouts
                 var combos = new[]
@@ -393,6 +394,13 @@ public sealed class Stage2EditorTests : IDisposable
                     Assert.True(editor.WideControlsCollapsedForTesting);
                     Assert.Equal(40, editor.ToolButtonHeightForTesting);
                     Assert.Equal(top ? 48 : 56, editor.ToolButtonWidthForTesting);
+                    if (!side)
+                    {
+                        // Bottom captures list must use the full 148 px strip height, not half of it
+                        Assert.True(
+                            editor.CapturesListHeightForTesting >= 140,
+                            $"Expected bottom captures scroll area >= 140 px, got {editor.CapturesListHeightForTesting:F1} px.");
+                    }
                 }
             }
             finally

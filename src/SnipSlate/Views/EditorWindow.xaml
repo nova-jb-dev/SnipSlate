@@ -682,7 +682,7 @@
                 <Grid x:Name="CapturesInnerGrid">
                     <Grid.RowDefinitions>
                         <RowDefinition x:Name="CapturesHeaderRow" Height="Auto"/>
-                        <RowDefinition Height="*"/>
+                        <RowDefinition x:Name="CapturesListRow" Height="*"/>
                     </Grid.RowDefinitions>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition x:Name="CapturesHeaderCol" Width="*"/>
@@ -742,7 +742,7 @@
                                   Grid.Row="1" Grid.Column="0"
                                   HorizontalScrollBarVisibility="Disabled"
                                   VerticalScrollBarVisibility="Auto">
-                        <ItemsControl x:Name="CarouselItemsControl" Margin="16,6,16,16">
+                        <ItemsControl x:Name="CarouselItemsControl" Margin="10,0,10,10">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
                                     <StackPanel Orientation="{Binding CarouselOrientation, RelativeSource={RelativeSource AncestorType=Window}}"/>
@@ -754,7 +754,7 @@
                                         <TextBlock Text="{Binding Header}"
                                                    FontSize="12"
                                                    Foreground="{DynamicResource MutedBrush}"
-                                                   Margin="0,0,0,8"/>
+                                                   Margin="6,0,0,2"/>
                                         <ItemsControl ItemsSource="{Binding Items}">
                                             <ItemsControl.ItemsPanel>
                                                 <ItemsPanelTemplate>
@@ -764,13 +764,11 @@
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
                                                     <StackPanel Margin="{Binding CardMargin, RelativeSource={RelativeSource AncestorType=Window}}">
-                                                        <Grid Width="{Binding ThumbnailWidth, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                              Height="{Binding ThumbnailHeight, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        <Grid HorizontalAlignment="Left"
                                                               Cursor="Hand"
                                                               ToolTip="{Binding FileName}"
                                                               Tag="{Binding FilePath}"
-                                                              MouseLeftButtonUp="CarouselItem_Click"
-                                                              ClipToBounds="False">
+                                                              MouseLeftButtonUp="CarouselItem_Click">
                                                             <Grid.ContextMenu>
                                                                 <ContextMenu>
                                                                     <MenuItem Header="Copy" Click="CarouselCopy_Click"/>
@@ -781,8 +779,12 @@
                                                                 </ContextMenu>
                                                             </Grid.ContextMenu>
 
-                                                            <!-- Thumbnail container -->
-                                                            <Border Background="{DynamicResource RaisedBrush}" ClipToBounds="True">
+                                                            <!-- Thumbnail container (inset 6 px so CornerBracketOverlay sits cleanly outside without negative-margin LayoutClip) -->
+                                                            <Border Width="{Binding ThumbnailWidth, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                    Height="{Binding ThumbnailHeight, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                    Margin="6"
+                                                                    Background="{DynamicResource RaisedBrush}"
+                                                                    ClipToBounds="True">
                                                                 <Grid>
                                                                     <Image Source="{Binding Thumbnail}"
                                                                            Stretch="UniformToFill"
@@ -830,7 +832,7 @@
 
                                                             <!-- Reusable corner brackets when this capture is selected -->
                                                             <ContentControl Template="{StaticResource CornerBracketOverlay}"
-                                                                            Margin="-6"
+                                                                            Margin="0"
                                                                             Visibility="{Binding SelectedCornersVisibility}"
                                                                             IsHitTestVisible="False"/>
                                                         </Grid>
@@ -838,7 +840,7 @@
                                                         <TextBlock Text="{Binding TimeLabel}"
                                                                    FontSize="12"
                                                                    Foreground="{DynamicResource TextBrush}"
-                                                                   Margin="0,6,0,0"
+                                                                   Margin="6,0,6,0"
                                                                    ToolTip="{Binding FileName}"/>
                                                     </StackPanel>
                                                 </DataTemplate>
