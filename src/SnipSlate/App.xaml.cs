@@ -144,20 +144,34 @@ public partial class App : Application
 
         ThemeService.Shutdown();
         _coordinator?.Dispose();
-        _singleInstanceMutex?.ReleaseMutex();
-        _singleInstanceMutex?.Dispose();
+        _coordinator = null;
+        if (_singleInstanceMutex is not null)
+        {
+            try { _singleInstanceMutex.ReleaseMutex(); } catch { }
+            _singleInstanceMutex.Dispose();
+            _singleInstanceMutex = null;
+        }
         Shutdown();
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
-        if (_trayIcon is not null)
+        try
         {
-            _trayIcon.Visible = false;
-            _trayIcon.Dispose();
+            if (_trayIcon is not null)
+            {
+                _trayIcon.Visible = false;
+                _trayIcon.Dispose();
+                _trayIcon = null;
+            }
+            ThemeService.Shutdown();
+            _coordinator?.Dispose();
+            _coordinator = null;
         }
-        ThemeService.Shutdown();
-        _coordinator?.Dispose();
+        catch (Exception ex)
+        {
+            CrashLogger.Log("OnExit", ex);
+        }
         base.OnExit(e);
     }
 }

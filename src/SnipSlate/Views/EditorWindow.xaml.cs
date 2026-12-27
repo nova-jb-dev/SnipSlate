@@ -174,6 +174,7 @@ public partial class EditorWindow : Window, IDisposable
     private HwndSource? _hwndSource;
     private bool _isNcMaxButtonPressed;
     private CancellationTokenSource? _thumbLoadCts;
+    private bool _disposed;
 
     private string? _currentFilePath;
     private MediaKind? _currentKind;
@@ -662,6 +663,7 @@ public partial class EditorWindow : Window, IDisposable
 
     public void RefreshCarousel()
     {
+        if (_disposed) return;
         _thumbLoadCts?.Cancel();
         _thumbLoadCts?.Dispose();
         _thumbLoadCts = new CancellationTokenSource();
@@ -1186,6 +1188,11 @@ public partial class EditorWindow : Window, IDisposable
 
     private void EditorWindow_Closing(object? sender, CancelEventArgs e)
     {
+        if (_disposed)
+        {
+            return;
+        }
+
         // Hide to tray instead of exiting so global hotkeys stay alive
         e.Cancel = true;
         if (!PersistCurrentImageState())
@@ -3959,8 +3966,18 @@ public partial class EditorWindow : Window, IDisposable
 
     public void Dispose()
     {
-        _thumbLoadCts?.Cancel();
-        _thumbLoadCts?.Dispose();
+        if (_disposed) return;
+        _disposed = true;
+        _videoTimer.Stop();
+        _toastTimer.Stop();
+        StopVideoPlayback();
+        var cts = _thumbLoadCts;
+        _thumbLoadCts = null;
+        if (cts is not null)
+        {
+            try { cts.Cancel(); } catch (ObjectDisposedException) { }
+            cts.Dispose();
+        }
         _thumbnailCache.Dispose();
     }
 }

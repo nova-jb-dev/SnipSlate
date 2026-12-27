@@ -410,6 +410,33 @@ public sealed class Stage2EditorTests : IDisposable
         });
     }
 
+    [Fact]
+    public void EditorWindow_DisposeTwiceAfterRefreshCarousel_DoesNotThrow()
+    {
+        string imgPath = Path.Combine(_screenshotsDir, "img_dispose.png");
+
+        StaTestHost.Run(() =>
+        {
+            SaveSolidPng(imgPath, 160, 120, Colors.White);
+            var settings = new SettingsService(_settingsPath);
+            settings.Current.ScreenshotsDirectory = _screenshotsDir;
+            settings.Save();
+            var storage = new CaptureStorageService(settings);
+            var persistence = new AnnotationPersistenceService(_tempDir);
+
+            var editor = new EditorWindow(settings, storage, () => { }, () => { }, () => { }, persistence);
+            editor.RefreshCarousel();
+            editor.Dispose();
+            // Simulates App.ShutdownApp() followed by Window.Closing and App.OnExit() disposing twice
+            editor.Dispose();
+            editor.RefreshCarousel();
+
+            var closingArgs = new System.ComponentModel.CancelEventArgs();
+            editor.HandleClosingForTesting(closingArgs);
+            Assert.False(closingArgs.Cancel);
+        });
+    }
+
     private static void PumpDispatcher()
     {
         var frame = new DispatcherFrame();

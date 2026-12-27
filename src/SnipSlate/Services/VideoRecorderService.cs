@@ -276,11 +276,20 @@ public sealed class VideoRecorderService : IDisposable
         _tempOutputPath = null;
     }
 
+    private bool _disposed;
+
     public void Dispose()
     {
-        _loopCts?.Cancel();
+        if (_disposed) return;
+        _disposed = true;
+        var cts = _loopCts;
+        _loopCts = null;
+        if (cts is not null)
+        {
+            try { cts.Cancel(); } catch (ObjectDisposedException) { }
+            cts.Dispose();
+        }
         KillFfmpegProcess();
         DeleteTempFile();
-        _loopCts?.Dispose();
     }
 }

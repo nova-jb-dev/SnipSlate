@@ -370,8 +370,12 @@ public sealed class CaptureCoordinator : IDisposable
         }
     }
 
+    private bool _disposed;
+
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
         if (!SkipPersistOnDispose)
         {
             _editorWindow?.PersistCurrentImageState();
