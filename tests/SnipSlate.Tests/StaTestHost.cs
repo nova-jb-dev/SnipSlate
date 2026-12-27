@@ -8,28 +8,34 @@ namespace SnipSlate.Tests;
 internal static class StaTestHost
 {
     private static readonly object InitLock = new();
+    private static readonly object RunLock = new();
     private static Dispatcher? _dispatcher;
 
     public static void Run(Action action)
     {
         EnsureStarted();
 
-        Exception? captured = null;
-        _dispatcher!.Invoke(() =>
+        // Serialize STA test execution so nested Dispatcher.PushFrame calls inside one test
+        // can never allow another parallel test class to re-enter the shared WPF STA thread.
+        lock (RunLock)
         {
-            try
+            Exception? captured = null;
+            _dispatcher!.Invoke(() =>
             {
-                action();
-            }
-            catch (Exception ex)
-            {
-                captured = ex;
-            }
-        });
+                try
+                {
+                    action();
+                }
+                catch (Exception ex)
+                {
+                    captured = ex;
+                }
+            });
 
-        if (captured is not null)
-        {
-            ExceptionDispatchInfo.Capture(captured).Throw();
+            if (captured is not null)
+            {
+                ExceptionDispatchInfo.Capture(captured).Throw();
+            }
         }
     }
 

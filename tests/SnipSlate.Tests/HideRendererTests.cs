@@ -58,7 +58,7 @@ public sealed class HideRendererTests
         string tempPng = Path.Combine(Path.GetTempPath(), $"snipslate_redact_test_{Guid.NewGuid():N}.png");
         try
         {
-            RunOnStaThread(() =>
+            StaTestHost.Run(() =>
             {
                 var baseWb = new WriteableBitmap(imgW, imgH, 96, 96, PixelFormats.Bgra32, null);
                 baseWb.WritePixels(new Int32Rect(0, 0, imgW, imgH), noisy, imgW * 4, 0);
