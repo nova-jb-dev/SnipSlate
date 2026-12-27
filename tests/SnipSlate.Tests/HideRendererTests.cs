@@ -281,6 +281,45 @@ public sealed class HideRendererTests
         return canvas;
     }
 
+    [Fact]
+    public void BlurPreview_LargeRegion_IsOpaqueRespectsRedactsAndDownsamples()
+    {
+        const int w = 1500;
+        const int h = 800;
+        var redactBounds = new PixelRegion(200, 150, 300, 120);
+        var blurBounds = new PixelRegion(0, 0, w, h);
+
+        byte[] imgA = CreateNoisyBgra32(w, h, seed: 303);
+        byte[] imgB = (byte[])imgA.Clone();
+        for (int y = redactBounds.Y; y < redactBounds.Y + redactBounds.Height; y++)
+        {
+            for (int x = redactBounds.X; x < redactBounds.X + redactBounds.Width; x++)
+            {
+                int idx = (y * w + x) * 4;
+                imgB[idx] = 240;
+                imgB[idx + 1] = 240;
+                imgB[idx + 2] = 240;
+                imgB[idx + 3] = 255;
+            }
+        }
+
+        var redacts = new[] { redactBounds };
+        var (previewA, outW, outH) = HideRenderer.RenderBlurPreviewWithRedactsBgra32(
+            imgA, w, h, blurBounds, redacts, strength: 5, seed: 777);
+        var (previewB, outW2, outH2) = HideRenderer.RenderBlurPreviewWithRedactsBgra32(
+            imgB, w, h, blurBounds, redacts, strength: 5, seed: 777);
+
+        Assert.Equal(outW, outW2);
+        Assert.Equal(outH, outH2);
+        Assert.True(outW < w && outH < h);
+        Assert.Equal(previewA, previewB);
+
+        for (int p = 0; p < outW * outH; p++)
+        {
+            Assert.Equal(255, previewA[p * 4 + 3]);
+        }
+    }
+
     [Theory]
     [InlineData(1.0f)]
     [InlineData(2.0f)]

@@ -50,6 +50,13 @@ public static class HideRenderer
         return new PixelRegion(clampedX0, clampedY0, clampedW, clampedH);
     }
 
+    public static bool Intersects(PixelRegion a, PixelRegion b)
+    {
+        return !a.IsEmpty && !b.IsEmpty &&
+               a.X < b.X + b.Width && a.X + a.Width > b.X &&
+               a.Y < b.Y + b.Height && a.Y + a.Height > b.Y;
+    }
+
     /// <summary>
     /// Produces a solid opaque #000000 BGRA32 buffer. No source image pixels are read.
     /// </summary>
@@ -68,7 +75,9 @@ public static class HideRenderer
     /// <summary>
     /// Blurs a BGRA32 pixel buffer holding ONLY the pixels inside the marked area.
     /// Port of blur_reference.py: average in cells of (18 + 6 * strength) px, add a seeded random
-    /// luminance shift per cell, then apply three separable edge-clamped box blurs.
+    /// shift per cell, then apply three separable edge-clamped box blurs.
+    /// Exploits separability of the piecewise-constant cell grid (H^3 o V^3) to avoid full-size
+    /// double buffers while producing the exact same blurred image.
     /// Output is always fully opaque (alpha = 255).
     /// </summary>
     public static byte[] RenderBlurBgra32(
@@ -91,17 +100,17 @@ public static class HideRenderer
         int ny = Math.Max(1, (int)Math.Round(height / (double)cell, MidpointRounding.ToEven));
         int nx = Math.Max(1, (int)Math.Round(width / (double)cell, MidpointRounding.ToEven));
 
-        var ys = BuildEdges(height, ny);
-        var xs = BuildEdges(width, nx);
+        int[] ys = BuildEdges(height, ny);
+        int[] xs = BuildEdges(width, nx);
 
-        int pixelCount = width * height;
-        double stdDev = ComputeRgbStdDev(regionBgra32, pixelCount);
-        double amp = Math.Min(12.0, stdDev * 0.35);
+        var cellR = new float[ny * nx];
+        var cellG = new float[ny * nx];
+        var cellB = new float[ny * nx];
 
-        var rBuf = new double[pixelCount];
-        var gBuf = new double[pixelCount];
-        var bBuf = new double[pixelCount];
-        var rng = new Random(seed);
+        long totalSum = 0;
+        long totalSumSq = 0;
+        long totalChannels = (long)width * height * 3;
+        int stride = width * 4;
 
         for (int i = 0; i < ny; i++)
         {
@@ -115,74 +124,44 @@ public static class HideRenderer
                 int xEnd = xs[j + 1];
                 if (xEnd <= xStart) continue;
 
-                double sumR = 0;
-                double sumG = 0;
-                double sumB = 0;
+                long sumR = 0;
+                long sumG = 0;
+                long sumB = 0;
                 int count = 0;
 
                 for (int y = yStart; y < yEnd; y++)
                 {
-                    int rowOffset = y * width * 4;
+                    int rowOffset = y * stride;
                     for (int x = xStart; x < xEnd; x++)
                     {
                         int idx = rowOffset + x * 4;
-                        sumB += regionBgra32[idx];
-                        sumG += regionBgra32[idx + 1];
-                        sumR += regionBgra32[idx + 2];
+                        int b = regionBgra32[idx];
+                        int g = regionBgra32[idx + 1];
+                        int r = regionBgra32[idx + 2];
+                        sumB += b;
+                        sumG += g;
+                        sumR += r;
+                        totalSumSq += b * b + g * g + r * r;
                         count++;
                     }
                 }
 
-                double shift = (rng.NextDouble() * 2.0 - 1.0) * amp;
-                double avgR = (count > 0 ? sumR / count : 0) + shift;
-                double avgG = (count > 0 ? sumG / count : 0) + shift;
-                double avgB = (count > 0 ? sumB / count : 0) + shift;
-
-                for (int y = yStart; y < yEnd; y++)
+                totalSum += sumR + sumG + sumB;
+                int cellIdx = i * nx + j;
+                if (count > 0)
                 {
-                    int rowBase = y * width;
-                    for (int x = xStart; x < xEnd; x++)
-                    {
-                        int p = rowBase + x;
-                        rBuf[p] = avgR;
-                        gBuf[p] = avgG;
-                        bBuf[p] = avgB;
-                    }
+                    float inv = 1.0f / count;
+                    cellR[cellIdx] = sumR * inv;
+                    cellG[cellIdx] = sumG * inv;
+                    cellB[cellIdx] = sumB * inv;
                 }
             }
         }
 
-        int radius = Math.Max(1, cell / 4);
-        var scratchR = new double[pixelCount];
-        var scratchG = new double[pixelCount];
-        var scratchB = new double[pixelCount];
-        var prefix = new double[Math.Max(width, height) + 2 * radius + 1];
+        double amp = ComputeAmpFromMoments(totalSum, totalSumSq, totalChannels);
+        ApplySeededShift(cellR, cellG, cellB, amp, seed);
 
-        for (int pass = 0; pass < 3; pass++)
-        {
-            BoxBlurChannel(rBuf, scratchR, width, height, radius, prefix);
-            BoxBlurChannel(gBuf, scratchG, width, height, radius, prefix);
-            BoxBlurChannel(bBuf, scratchB, width, height, radius, prefix);
-        }
-
-        var output = new byte[expectedLength];
-        for (int p = 0; p < pixelCount; p++)
-        {
-            int idx = p * 4;
-            output[idx] = ClampByte(bBuf[p]);
-            output[idx + 1] = ClampByte(gBuf[p]);
-            output[idx + 2] = ClampByte(rBuf[p]);
-            output[idx + 3] = 255;
-        }
-
-        return output;
-    }
-
-    public static bool Intersects(PixelRegion a, PixelRegion b)
-    {
-        return !a.IsEmpty && !b.IsEmpty &&
-               a.X < b.X + b.Width && a.X + a.Width > b.X &&
-               a.Y < b.Y + b.Height && a.Y + a.Height > b.Y;
+        return RenderFromShiftedCells(cellR, cellG, cellB, ys, xs, ny, nx, width, height, Math.Max(1, cell / 4), outputWidth: width, outputHeight: height);
     }
 
     /// <summary>
@@ -222,12 +201,12 @@ public static class HideRenderer
     }
 
     /// <summary>
-    /// Extracts <paramref name="blurBounds"/> from <paramref name="imageBgra32"/>, masks all pixels
-    /// covered by <paramref name="redactRegions"/> to #000000 before blurring, runs the blur,
-    /// and ensures pixels covered by any Redact remain #000000.
+    /// Renders an exact blur for <paramref name="blurBounds"/> directly from <paramref name="imageBgra32"/>
+    /// without allocating an intermediate cropped image copy, treating every pixel covered by any
+    /// Redact mark as #000000 both before and after blurring.
     /// </summary>
     public static byte[] RenderBlurWithRedactsBgra32(
-        ReadOnlySpan<byte> imageBgra32,
+        byte[] imageBgra32,
         int imageWidth,
         int imageHeight,
         PixelRegion blurBounds,
@@ -235,13 +214,194 @@ public static class HideRenderer
         int strength,
         int seed)
     {
-        if (blurBounds.IsEmpty) return Array.Empty<byte>();
+        var (pixels, _, _) = RenderBlurWithRedactsCore(
+            imageBgra32, imageWidth, imageHeight, blurBounds, redactRegions, strength, seed, maxPreviewPixels: 0);
+        return pixels;
+    }
 
-        byte[] regionPixels = ExtractRegionBgra32(imageBgra32, imageWidth, imageHeight, blurBounds);
-        ApplyRedactMasksToRegionBgra32(regionPixels, blurBounds, redactRegions);
-        byte[] blurred = RenderBlurBgra32(regionPixels, blurBounds.Width, blurBounds.Height, strength, seed);
-        ApplyRedactMasksToRegionBgra32(blurred, blurBounds, redactRegions);
-        return blurred;
+    /// <summary>
+    /// Renders a fast, coarser preview blur suitable for live dragging of very large regions.
+    /// Never reveals unblurred or redacted pixels; caller replaces with exact full-res blur on release.
+    /// </summary>
+    public static (byte[] Pixels, int OutputWidth, int OutputHeight) RenderBlurPreviewWithRedactsBgra32(
+        byte[] imageBgra32,
+        int imageWidth,
+        int imageHeight,
+        PixelRegion blurBounds,
+        IReadOnlyList<PixelRegion>? redactRegions,
+        int strength,
+        int seed,
+        int maxPreviewPixels = 200_000)
+    {
+        return RenderBlurWithRedactsCore(
+            imageBgra32, imageWidth, imageHeight, blurBounds, redactRegions, strength, seed, Math.Max(1, maxPreviewPixels));
+    }
+
+    private static (byte[] Pixels, int OutputWidth, int OutputHeight) RenderBlurWithRedactsCore(
+        byte[] imageBgra32,
+        int imageWidth,
+        int imageHeight,
+        PixelRegion blurBounds,
+        IReadOnlyList<PixelRegion>? redactRegions,
+        int strength,
+        int seed,
+        int maxPreviewPixels)
+    {
+        if (blurBounds.IsEmpty) return (Array.Empty<byte>(), 0, 0);
+
+        int width = blurBounds.Width;
+        int height = blurBounds.Height;
+        strength = Math.Clamp(strength, MinBlurStrength, MaxBlurStrength);
+        int cell = 18 + 6 * strength;
+        int ny = Math.Max(1, (int)Math.Round(height / (double)cell, MidpointRounding.ToEven));
+        int nx = Math.Max(1, (int)Math.Round(width / (double)cell, MidpointRounding.ToEven));
+
+        int[] ys = BuildEdges(height, ny);
+        int[] xs = BuildEdges(width, nx);
+
+        // Filter to only Redact marks that actually overlap blurBounds, in local coordinates
+        var localRedacts = FilterLocalRedacts(blurBounds, redactRegions);
+        bool hasRedacts = localRedacts.Length > 0;
+
+        // For drag previews of very large regions, subsample input pixels when averaging cells and output a smaller buffer
+        int sampleStep = 1;
+        int outW = width;
+        int outH = height;
+        if (maxPreviewPixels > 0 && (long)width * height > maxPreviewPixels)
+        {
+            double ratio = Math.Sqrt(((long)width * height) / (double)maxPreviewPixels);
+            sampleStep = Math.Max(2, (int)Math.Ceiling(ratio));
+            outW = Math.Max(1, (width + sampleStep - 1) / sampleStep);
+            outH = Math.Max(1, (height + sampleStep - 1) / sampleStep);
+        }
+
+        var cellR = new float[ny * nx];
+        var cellG = new float[ny * nx];
+        var cellB = new float[ny * nx];
+
+        int imgStride = imageWidth * 4;
+        int originX = blurBounds.X;
+        int originY = blurBounds.Y;
+
+        long totalSum = 0;
+        long totalSumSq = 0;
+        long totalSamples = 0;
+
+        var rowSums = new long[ny];
+        var rowSumSqs = new long[ny];
+        var rowSamples = new long[ny];
+
+        void ProcessCellRow(int i)
+        {
+            int yStart = ys[i];
+            int yEnd = ys[i + 1];
+            if (yEnd <= yStart) return;
+
+            long rSum = 0;
+            long rSumSq = 0;
+            long rCount = 0;
+
+            for (int j = 0; j < nx; j++)
+            {
+                int xStart = xs[j];
+                int xEnd = xs[j + 1];
+                if (xEnd <= xStart) continue;
+
+                long sumR = 0;
+                long sumG = 0;
+                long sumB = 0;
+                int count = 0;
+
+                for (int y = yStart; y < yEnd; y += sampleStep)
+                {
+                    int rowOffset = (originY + y) * imgStride;
+                    for (int x = xStart; x < xEnd; x += sampleStep)
+                    {
+                        count++;
+                        if (hasRedacts && IsCoveredByAny(x, y, localRedacts))
+                        {
+                            // Redacted pixel treated as (0, 0, 0)
+                            continue;
+                        }
+
+                        int idx = rowOffset + (originX + x) * 4;
+                        int b = imageBgra32[idx];
+                        int g = imageBgra32[idx + 1];
+                        int r = imageBgra32[idx + 2];
+                        sumB += b;
+                        sumG += g;
+                        sumR += r;
+                        rSumSq += b * b + g * g + r * r;
+                    }
+                }
+
+                rSum += sumR + sumG + sumB;
+                rCount += count;
+
+                int cellIdx = i * nx + j;
+                if (count > 0)
+                {
+                    float inv = 1.0f / count;
+                    cellR[cellIdx] = sumR * inv;
+                    cellG[cellIdx] = sumG * inv;
+                    cellB[cellIdx] = sumB * inv;
+                }
+            }
+
+            rowSums[i] = rSum;
+            rowSumSqs[i] = rSumSq;
+            rowSamples[i] = rCount;
+        }
+
+        if ((long)width * height >= 250_000 && ny >= 4 && sampleStep == 1)
+        {
+            Parallel.For(0, ny, ProcessCellRow);
+        }
+        else
+        {
+            for (int i = 0; i < ny; i++) ProcessCellRow(i);
+        }
+
+        for (int i = 0; i < ny; i++)
+        {
+            totalSum += rowSums[i];
+            totalSumSq += rowSumSqs[i];
+            totalSamples += rowSamples[i];
+        }
+
+        double amp = ComputeAmpFromMoments(totalSum, totalSumSq, totalSamples * 3);
+        ApplySeededShift(cellR, cellG, cellB, amp, seed);
+
+        int[] outYs = outH == height ? ys : BuildEdges(outH, ny);
+        int[] outXs = outW == width ? xs : BuildEdges(outW, nx);
+        int radius = outW == width && outH == height
+            ? Math.Max(1, cell / 4)
+            : Math.Max(1, (int)Math.Round(cell / (4.0 * sampleStep)));
+
+        byte[] blurred = RenderFromShiftedCells(cellR, cellG, cellB, outYs, outXs, ny, nx, outW, outH, radius, outW, outH);
+
+        if (hasRedacts)
+        {
+            if (outW == width && outH == height)
+            {
+                ApplyRedactMasksToRegionBgra32(blurred, blurBounds, redactRegions);
+            }
+            else
+            {
+                var scaledRedacts = new PixelRegion[localRedacts.Length];
+                double sx = outW / (double)width;
+                double sy = outH / (double)height;
+                for (int r = 0; r < localRedacts.Length; r++)
+                {
+                    var lr = localRedacts[r];
+                    scaledRedacts[r] = ComputePixelBounds(
+                        lr.X * sx, lr.Y * sy, lr.Width * sx, lr.Height * sy, outW, outH);
+                }
+                ApplyRedactMasksToRegionBgra32(blurred, new PixelRegion(0, 0, outW, outH), scaledRedacts);
+            }
+        }
+
+        return (blurred, outW, outH);
     }
 
     /// <summary>
@@ -290,6 +450,282 @@ public static class HideRenderer
         }
     }
 
+    private static byte[] RenderFromShiftedCells(
+        float[] cellR,
+        float[] cellG,
+        float[] cellB,
+        int[] ys,
+        int[] xs,
+        int ny,
+        int nx,
+        int width,
+        int height,
+        int radius,
+        int outputWidth,
+        int outputHeight)
+    {
+        // Step 1: Apply 3 passes of 1D vertical box blur to each of the `nx` cell columns -> height x nx (float)
+        var uR = new float[height * nx];
+        var uG = new float[height * nx];
+        var uB = new float[height * nx];
+
+        var colSrcR = new float[height];
+        var colSrcG = new float[height];
+        var colSrcB = new float[height];
+        var colTmp = new float[height];
+        var vPrefix = new double[height + 2 * radius + 1];
+
+        for (int j = 0; j < nx; j++)
+        {
+            for (int i = 0; i < ny; i++)
+            {
+                int yStart = ys[i];
+                int yEnd = ys[i + 1];
+                int cellIdx = i * nx + j;
+                float vr = cellR[cellIdx];
+                float vg = cellG[cellIdx];
+                float vb = cellB[cellIdx];
+                for (int y = yStart; y < yEnd; y++)
+                {
+                    colSrcR[y] = vr;
+                    colSrcG[y] = vg;
+                    colSrcB[y] = vb;
+                }
+            }
+
+            BoxBlur1DThreePasses(colSrcR, colTmp, height, radius, vPrefix);
+            BoxBlur1DThreePasses(colSrcG, colTmp, height, radius, vPrefix);
+            BoxBlur1DThreePasses(colSrcB, colTmp, height, radius, vPrefix);
+
+            for (int y = 0; y < height; y++)
+            {
+                int uj = y * nx + j;
+                uR[uj] = colSrcR[y];
+                uG[uj] = colSrcG[y];
+                uB[uj] = colSrcB[y];
+            }
+        }
+
+        // Step 2: Precompute exact sparse 1D horizontal 3-pass box blur weights for each output X
+        BuildSparseHorizontalWeights(width, xs, nx, radius, out int[] wOffsets, out int[] wCols, out float[] wVals);
+
+        // Step 3: Evaluate every output row using the tiny sparse horizontal taps
+        var output = new byte[outputWidth * outputHeight * 4];
+        int outStride = outputWidth * 4;
+
+        void RenderRow(int y)
+        {
+            int uRow = y * nx;
+            int outRow = y * outStride;
+            for (int x = 0; x < outputWidth; x++)
+            {
+                int start = wOffsets[x];
+                int end = wOffsets[x + 1];
+                float r = 0;
+                float g = 0;
+                float b = 0;
+                for (int t = start; t < end; t++)
+                {
+                    float w = wVals[t];
+                    int uj = uRow + wCols[t];
+                    r += w * uR[uj];
+                    g += w * uG[uj];
+                    b += w * uB[uj];
+                }
+
+                int idx = outRow + x * 4;
+                output[idx] = ClampByte(b);
+                output[idx + 1] = ClampByte(g);
+                output[idx + 2] = ClampByte(r);
+                output[idx + 3] = 255;
+            }
+        }
+
+        if ((long)outputWidth * outputHeight >= 250_000)
+        {
+            Parallel.For(0, outputHeight, RenderRow);
+        }
+        else
+        {
+            for (int y = 0; y < outputHeight; y++) RenderRow(y);
+        }
+
+        return output;
+    }
+
+    private static void BuildSparseHorizontalWeights(
+        int width,
+        int[] xs,
+        int nx,
+        int radius,
+        out int[] offsets,
+        out int[] cols,
+        out float[] vals)
+    {
+        // Each indicator J_j is 1 on [xs[j], xs[j+1]) and 0 elsewhere.
+        // After 3 passes of box blur of radius r, its non-zero support lies inside [xs[j] - 3r, xs[j+1] + 3r).
+        int reach = 3 * radius;
+        var counts = new int[width];
+        var perColumnStart = new int[nx];
+        var perColumnValues = new float[nx][];
+
+        int maxWinLen = 0;
+        for (int j = 0; j < nx; j++)
+        {
+            int winStart = Math.Max(0, xs[j] - reach - 1);
+            int winEnd = Math.Min(width, xs[j + 1] + reach + 1);
+            int winLen = winEnd - winStart;
+            if (winLen > maxWinLen) maxWinLen = winLen;
+        }
+
+        var buf = new float[Math.Max(1, maxWinLen)];
+        var tmp = new float[Math.Max(1, maxWinLen)];
+        var prefix = new double[Math.Max(1, maxWinLen) + 2 * radius + 1];
+
+        for (int j = 0; j < nx; j++)
+        {
+            int winStart = Math.Max(0, xs[j] - reach - 1);
+            int winEnd = Math.Min(width, xs[j + 1] + reach + 1);
+            int winLen = winEnd - winStart;
+            perColumnStart[j] = winStart;
+            if (winLen <= 0)
+            {
+                perColumnValues[j] = Array.Empty<float>();
+                continue;
+            }
+
+            Array.Clear(buf, 0, winLen);
+            int fillStart = xs[j] - winStart;
+            int fillEnd = xs[j + 1] - winStart;
+            for (int k = fillStart; k < fillEnd; k++) buf[k] = 1.0f;
+
+            BoxBlur1DThreePasses(buf, tmp, winLen, radius, prefix);
+
+            var slice = new float[winLen];
+            Array.Copy(buf, slice, winLen);
+            perColumnValues[j] = slice;
+
+            for (int k = 0; k < winLen; k++)
+            {
+                if (slice[k] > 1e-6f)
+                {
+                    counts[winStart + k]++;
+                }
+            }
+        }
+
+        offsets = new int[width + 1];
+        for (int x = 0; x < width; x++)
+        {
+            offsets[x + 1] = offsets[x] + counts[x];
+        }
+
+        int totalEntries = offsets[width];
+        cols = new int[totalEntries];
+        vals = new float[totalEntries];
+        var writePos = new int[width];
+        Array.Copy(offsets, writePos, width);
+
+        for (int j = 0; j < nx; j++)
+        {
+            int winStart = perColumnStart[j];
+            float[] slice = perColumnValues[j];
+            for (int k = 0; k < slice.Length; k++)
+            {
+                float w = slice[k];
+                if (w > 1e-6f)
+                {
+                    int x = winStart + k;
+                    int pos = writePos[x]++;
+                    cols[pos] = j;
+                    vals[pos] = w;
+                }
+            }
+        }
+    }
+
+    private static void BoxBlur1DThreePasses(float[] data, float[] temp, int length, int radius, double[] prefix)
+    {
+        if (length <= 1 || radius <= 0) return;
+
+        int k = 2 * radius + 1;
+        double invK = 1.0 / k;
+        int paddedLen = length + 2 * radius;
+
+        for (int pass = 0; pass < 3; pass++)
+        {
+            prefix[0] = 0;
+            for (int p = 0; p < paddedLen; p++)
+            {
+                int s = p - radius;
+                if (s < 0) s = 0;
+                else if (s >= length) s = length - 1;
+                prefix[p + 1] = prefix[p] + data[s];
+            }
+
+            for (int i = 0; i < length; i++)
+            {
+                temp[i] = (float)((prefix[i + k] - prefix[i]) * invK);
+            }
+
+            Array.Copy(temp, data, length);
+        }
+    }
+
+    private static PixelRegion[] FilterLocalRedacts(PixelRegion blurBounds, IReadOnlyList<PixelRegion>? redactRegions)
+    {
+        if (redactRegions is null || redactRegions.Count == 0) return Array.Empty<PixelRegion>();
+
+        var list = new List<PixelRegion>();
+        foreach (var redact in redactRegions)
+        {
+            if (!Intersects(blurBounds, redact)) continue;
+            int x0 = Math.Max(blurBounds.X, redact.X) - blurBounds.X;
+            int y0 = Math.Max(blurBounds.Y, redact.Y) - blurBounds.Y;
+            int x1 = Math.Min(blurBounds.X + blurBounds.Width, redact.X + redact.Width) - blurBounds.X;
+            int y1 = Math.Min(blurBounds.Y + blurBounds.Height, redact.Y + redact.Height) - blurBounds.Y;
+            if (x1 > x0 && y1 > y0)
+            {
+                list.Add(new PixelRegion(x0, y0, x1 - x0, y1 - y0));
+            }
+        }
+        return list.ToArray();
+    }
+
+    private static bool IsCoveredByAny(int localX, int localY, PixelRegion[] localRedacts)
+    {
+        for (int i = 0; i < localRedacts.Length; i++)
+        {
+            var r = localRedacts[i];
+            if (localX >= r.X && localX < r.X + r.Width &&
+                localY >= r.Y && localY < r.Y + r.Height)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static double ComputeAmpFromMoments(long sum, long sumSq, long count)
+    {
+        if (count <= 0) return 0;
+        double mean = sum / (double)count;
+        double variance = Math.Max(0.0, (sumSq / (double)count) - mean * mean);
+        return Math.Min(12.0, Math.Sqrt(variance) * 0.35);
+    }
+
+    private static void ApplySeededShift(float[] cellR, float[] cellG, float[] cellB, double amp, int seed)
+    {
+        var rng = new Random(seed);
+        for (int i = 0; i < cellR.Length; i++)
+        {
+            float shift = (float)((rng.NextDouble() * 2.0 - 1.0) * amp);
+            cellR[i] += shift;
+            cellG[i] += shift;
+            cellB[i] += shift;
+        }
+    }
+
     private static int[] BuildEdges(int length, int count)
     {
         var edges = new int[count + 1];
@@ -301,84 +737,10 @@ public static class HideRenderer
         return edges;
     }
 
-    private static double ComputeRgbStdDev(ReadOnlySpan<byte> bgra, int pixelCount)
+    private static byte ClampByte(float value)
     {
-        if (pixelCount <= 0) return 0;
-
-        double sum = 0;
-        for (int p = 0; p < pixelCount; p++)
-        {
-            int idx = p * 4;
-            sum += bgra[idx] + bgra[idx + 1] + bgra[idx + 2];
-        }
-
-        double totalChannels = pixelCount * 3.0;
-        double mean = sum / totalChannels;
-
-        double sqDiff = 0;
-        for (int p = 0; p < pixelCount; p++)
-        {
-            int idx = p * 4;
-            double db = bgra[idx] - mean;
-            double dg = bgra[idx + 1] - mean;
-            double dr = bgra[idx + 2] - mean;
-            sqDiff += db * db + dg * dg + dr * dr;
-        }
-
-        return Math.Sqrt(sqDiff / totalChannels);
-    }
-
-    private static void BoxBlurChannel(
-        double[] buffer,
-        double[] temp,
-        int width,
-        int height,
-        int radius,
-        double[] prefix)
-    {
-        int k = 2 * radius + 1;
-        double invK = 1.0 / k;
-
-        // Vertical pass: buffer -> temp (with edge padding)
-        int paddedH = height + 2 * radius;
-        for (int x = 0; x < width; x++)
-        {
-            prefix[0] = 0;
-            for (int py = 0; py < paddedH; py++)
-            {
-                int sy = Math.Clamp(py - radius, 0, height - 1);
-                prefix[py + 1] = prefix[py] + buffer[sy * width + x];
-            }
-
-            for (int y = 0; y < height; y++)
-            {
-                temp[y * width + x] = (prefix[y + k] - prefix[y]) * invK;
-            }
-        }
-
-        // Horizontal pass: temp -> buffer (with edge padding)
-        int paddedW = width + 2 * radius;
-        for (int y = 0; y < height; y++)
-        {
-            int rowBase = y * width;
-            prefix[0] = 0;
-            for (int px = 0; px < paddedW; px++)
-            {
-                int sx = Math.Clamp(px - radius, 0, width - 1);
-                prefix[px + 1] = prefix[px] + temp[rowBase + sx];
-            }
-
-            for (int x = 0; x < width; x++)
-            {
-                buffer[rowBase + x] = (prefix[x + k] - prefix[x]) * invK;
-            }
-        }
-    }
-
-    private static byte ClampByte(double value)
-    {
-        if (value <= 0) return 0;
-        if (value >= 255) return 255;
-        return (byte)Math.Round(value);
+        if (value <= 0f) return 0;
+        if (value >= 255f) return 255;
+        return (byte)MathF.Round(value);
     }
 }

@@ -95,8 +95,9 @@ public partial class EditorWindow : Window
     private bool _fillShapes;
     private HideStyle _hideStyle = HideStyle.Blur;
     private int _blurStrength = HideRenderer.DefaultBlurStrength;
-    private long _lastHideDragRefreshTick;
-    private const long HideDragRefreshIntervalMs = 33;
+    private long _lastHideDragRefreshEndTick;
+    private long _lastHideDragRefreshDurationMs;
+    private const long MinHideDragRefreshGapMs = 16;
     private bool _isInitializingControls = true;
 
     private bool _isDrawing;
@@ -559,7 +560,23 @@ public partial class EditorWindow : Window
             dto.BlurStrength = strength;
             if (dto.HideStyle == HideStyle.Blur)
             {
-                RefreshHideElement(hideImg, dto);
+                if (_isSliderGestureActive)
+                {
+                    long now = Environment.TickCount64;
+                    long requiredGap = Math.Max(MinHideDragRefreshGapMs, _lastHideDragRefreshDurationMs);
+                    if (now - _lastHideDragRefreshEndTick >= requiredGap)
+                    {
+                        var sw = System.Diagnostics.Stopwatch.StartNew();
+                        RefreshHideElement(hideImg, dto, useDragPreview: true);
+                        sw.Stop();
+                        _lastHideDragRefreshDurationMs = sw.ElapsedMilliseconds;
+                        _lastHideDragRefreshEndTick = Environment.TickCount64;
+                    }
+                }
+                else
+                {
+                    RefreshHideElement(hideImg, dto, useDragPreview: false);
+                }
             }
 
             if (before is not null)
@@ -677,6 +694,14 @@ public partial class EditorWindow : Window
         _sliderGestureBefore = null;
 
         if (target is null || before is null) return;
+        if (target is System.Windows.Controls.Image hideImg &&
+            hideImg.Tag is AnnotationItemDto hideDto &&
+            hideDto.Tool == AnnotationToolType.Blur &&
+            hideDto.HideStyle == HideStyle.Blur)
+        {
+            // Render exact full-resolution blur now that the slider drag has finished
+            RefreshHideElement(hideImg, hideDto, useDragPreview: false);
+        }
         var after = CaptureStyleSnapshot(target);
         if (after is not null && after != before)
         {
@@ -899,19 +924,27 @@ public partial class EditorWindow : Window
                         _loadedBitmap?.PixelWidth ?? 0, _loadedBitmap?.PixelHeight ?? 0)
                     : default;
                 long now = Environment.TickCount64;
+                long requiredGap = Math.Max(MinHideDragRefreshGapMs, _lastHideDragRefreshDurationMs);
+
                 if (hideDto.HideStyle == HideStyle.Redact)
                 {
                     RefreshHideElement(hideImg, hideDto);
-                    if (now - _lastHideDragRefreshTick >= HideDragRefreshIntervalMs)
+                    if (now - _lastHideDragRefreshEndTick >= requiredGap)
                     {
-                        _lastHideDragRefreshTick = now;
-                        RefreshBlursOverlapping(prevBounds, GetHidePixelBounds(hideDto));
+                        var sw = System.Diagnostics.Stopwatch.StartNew();
+                        RefreshBlursOverlapping(useDragPreview: true, prevBounds, GetHidePixelBounds(hideDto));
+                        sw.Stop();
+                        _lastHideDragRefreshDurationMs = sw.ElapsedMilliseconds;
+                        _lastHideDragRefreshEndTick = Environment.TickCount64;
                     }
                 }
-                else if (now - _lastHideDragRefreshTick >= HideDragRefreshIntervalMs)
+                else if (now - _lastHideDragRefreshEndTick >= requiredGap)
                 {
-                    _lastHideDragRefreshTick = now;
-                    RefreshHideElement(hideImg, hideDto);
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    RefreshHideElement(hideImg, hideDto, useDragPreview: true);
+                    sw.Stop();
+                    _lastHideDragRefreshDurationMs = sw.ElapsedMilliseconds;
+                    _lastHideDragRefreshEndTick = Environment.TickCount64;
                 }
             }
             UpdateSelectionOutline();
@@ -1146,6 +1179,9 @@ public partial class EditorWindow : Window
     }
 
     private void RefreshBlursOverlapping(params PixelRegion[] changedRegions)
+        => RefreshBlursOverlapping(useDragPreview: false, changedRegions);
+
+    private void RefreshBlursOverlapping(bool useDragPreview, params PixelRegion[] changedRegions)
     {
         if (_loadedBitmap is null) return;
         var redacts = CollectRedactRegions();
@@ -1159,7 +1195,7 @@ public partial class EditorWindow : Window
                 var blurBounds = GetHidePixelBounds(dto);
                 if (changedRegions.Any(r => HideRenderer.Intersects(blurBounds, r)))
                 {
-                    RefreshHideElement(hideImg, dto, redacts);
+                    RefreshHideElement(hideImg, dto, redacts, useDragPreview);
                 }
             }
         }
@@ -1168,7 +1204,8 @@ public partial class EditorWindow : Window
     private void RefreshHideElement(
         System.Windows.Controls.Image img,
         AnnotationItemDto dto,
-        IReadOnlyList<PixelRegion>? cachedRedacts = null)
+        IReadOnlyList<PixelRegion>? cachedRedacts = null,
+        bool useDragPreview = false)
     {
         if (_loadedBitmap is null) return;
         if (_loadedBitmapBgra32 is null) CacheLoadedBitmapPixels();
@@ -1189,9 +1226,12 @@ public partial class EditorWindow : Window
         }
 
         byte[] rendered;
+        int outW = bounds.Width;
+        int outH = bounds.Height;
         if (dto.HideStyle == HideStyle.Redact)
         {
             rendered = HideRenderer.RenderRedactBgra32(bounds.Width, bounds.Height);
+            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.NearestNeighbor);
         }
         else
         {
@@ -1201,14 +1241,31 @@ public partial class EditorWindow : Window
             dto.BlurStrength = strength;
 
             var redacts = cachedRedacts ?? CollectRedactRegions();
-            rendered = _loadedBitmapBgra32 is not null
-                ? HideRenderer.RenderBlurWithRedactsBgra32(
-                    _loadedBitmapBgra32, imgW, imgH, bounds, redacts, strength, dto.BlurSeed)
-                : HideRenderer.RenderRedactBgra32(bounds.Width, bounds.Height);
+            if (_loadedBitmapBgra32 is null)
+            {
+                rendered = HideRenderer.RenderRedactBgra32(bounds.Width, bounds.Height);
+                RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.NearestNeighbor);
+            }
+            else if (useDragPreview)
+            {
+                (rendered, outW, outH) = HideRenderer.RenderBlurPreviewWithRedactsBgra32(
+                    _loadedBitmapBgra32, imgW, imgH, bounds, redacts, strength, dto.BlurSeed);
+                RenderOptions.SetBitmapScalingMode(
+                    img,
+                    outW == bounds.Width && outH == bounds.Height
+                        ? BitmapScalingMode.NearestNeighbor
+                        : BitmapScalingMode.Linear);
+            }
+            else
+            {
+                rendered = HideRenderer.RenderBlurWithRedactsBgra32(
+                    _loadedBitmapBgra32, imgW, imgH, bounds, redacts, strength, dto.BlurSeed);
+                RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.NearestNeighbor);
+            }
         }
 
-        var wb = new WriteableBitmap(bounds.Width, bounds.Height, 96, 96, PixelFormats.Bgra32, null);
-        wb.WritePixels(new Int32Rect(0, 0, bounds.Width, bounds.Height), rendered, bounds.Width * 4, 0);
+        var wb = new WriteableBitmap(outW, outH, 96, 96, PixelFormats.Bgra32, null);
+        wb.WritePixels(new Int32Rect(0, 0, outW, outH), rendered, outW * 4, 0);
         wb.Freeze();
         img.Source = wb;
     }
