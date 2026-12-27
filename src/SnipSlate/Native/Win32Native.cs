@@ -106,16 +106,28 @@ public static class Win32Native
 
     public static void EnableDarkTitleBar(System.Windows.Window window)
     {
-        void Apply()
+        EnableDarkTitleBar(window, Services.ThemeService.IsDark);
+    }
+
+    public static void EnableDarkTitleBar(System.Windows.Window window, bool isDark)
+    {
+        static void Apply(System.Windows.Window target, bool dark)
         {
-            var hwnd = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(target).Handle;
             if (hwnd == IntPtr.Zero) return;
-            int val = 1;
+            int val = dark ? 1 : 0;
             DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref val, sizeof(int));
         }
 
-        if (window.IsLoaded) Apply();
-        else window.SourceInitialized += (_, _) => Apply();
+        var existingHandle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+        if (existingHandle != IntPtr.Zero)
+        {
+            Apply(window, isDark);
+        }
+        else
+        {
+            window.SourceInitialized += (_, _) => Apply(window, Services.ThemeService.IsDark);
+        }
     }
 
     [DllImport("user32.dll")]

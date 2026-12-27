@@ -3,11 +3,12 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="SnipSlate Library — Screenshots &amp; Videos"
         Icon="pack://application:,,,/Assets/SnipSlate.ico"
+        FontFamily="Segoe UI"
         Width="920"
         Height="620"
         WindowStartupLocation="CenterOwner"
-        Background="#FF0F172A"
-        Foreground="#FFF8FAFC">
+        Background="{DynamicResource StageBrush}"
+        Foreground="{DynamicResource TextBrush}">
     <Grid Margin="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -17,16 +18,16 @@
         <!-- Filter & Actions Bar -->
         <DockPanel Margin="0,0,0,12">
             <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
-                <TextBlock Text="Screenshots Library" FontSize="17" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,16,0"/>
-                <RadioButton x:Name="FilterAll" Content="All" IsChecked="True" GroupName="KindFilter" Checked="Filter_Changed" Foreground="White" Margin="0,0,10,0" VerticalAlignment="Center"/>
-                <RadioButton x:Name="FilterPhotos" Content="Photos" GroupName="KindFilter" Checked="Filter_Changed" Foreground="White" Margin="0,0,10,0" VerticalAlignment="Center"/>
-                <RadioButton x:Name="FilterVideos" Content="Videos" GroupName="KindFilter" Checked="Filter_Changed" Foreground="White" Margin="0,0,16,0" VerticalAlignment="Center"/>
-                <TextBox x:Name="SearchBox" Width="200" Padding="6,4" Background="#FF1E293B" Foreground="White" BorderBrush="#FF334155" TextChanged="SearchBox_TextChanged" ToolTip="Filter by filename..."/>
+                <TextBlock Text="Screenshots Library" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" Margin="0,0,16,0"/>
+                <RadioButton x:Name="FilterAll" Content="All" IsChecked="True" GroupName="KindFilter" Checked="Filter_Changed" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                <RadioButton x:Name="FilterPhotos" Content="Photos" GroupName="KindFilter" Checked="Filter_Changed" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                <RadioButton x:Name="FilterVideos" Content="Videos" GroupName="KindFilter" Checked="Filter_Changed" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                <TextBox x:Name="SearchBox" Width="200" Padding="6,4" TextChanged="SearchBox_TextChanged" ToolTip="Filter by filename..."/>
             </StackPanel>
 
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button Content="Refresh" Click="Refresh_Click" Padding="10,5" Margin="0,0,8,0" Background="#FF334155" Foreground="White" BorderThickness="0"/>
-                <Button Content="Open Folder in Explorer" Click="OpenFolder_Click" Padding="12,5" Background="#FF2563EB" Foreground="White" BorderThickness="0" FontWeight="SemiBold"/>
+                <Button Content="Refresh" Click="Refresh_Click" Padding="10,5" Margin="0,0,8,0"/>
+                <Button Content="Open Folder in Explorer" Click="OpenFolder_Click" Style="{StaticResource AccentButtonStyle}" Padding="12,5"/>
             </StackPanel>
         </DockPanel>
 
@@ -39,7 +40,7 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Border Width="190" Height="165" Margin="6" Background="#FF1E293B" BorderBrush="#FF334155" BorderThickness="1" CornerRadius="8" Cursor="Hand" MouseLeftButtonUp="ItemCard_Click" Tag="{Binding FilePath}">
+                        <Border Width="190" Height="165" Margin="6" Background="{DynamicResource BarBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="8" Cursor="Hand" MouseLeftButtonUp="ItemCard_Click" Tag="{Binding FilePath}">
                             <Grid Margin="8">
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="*"/>
@@ -47,18 +48,22 @@
                                     <RowDefinition Height="Auto"/>
                                 </Grid.RowDefinitions>
 
-                                <Border Background="#FF0F172A" CornerRadius="4" ClipToBounds="True">
+                                <Border Background="{DynamicResource StageBrush}" CornerRadius="4" ClipToBounds="True">
                                     <Grid>
                                         <Image Source="{Binding Thumbnail}" Stretch="Uniform" Visibility="{Binding ImageVisibility}"/>
                                         <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="{Binding VideoVisibility}">
-                                            <TextBlock Text="▶" FontSize="28" Foreground="#FF38BDF8" HorizontalAlignment="Center"/>
-                                            <TextBlock Text="MP4 VIDEO" FontSize="10" FontWeight="Bold" Foreground="#FF94A3B8" HorizontalAlignment="Center"/>
+                                            <Viewbox Width="28" Height="28" HorizontalAlignment="Center" Margin="0,0,0,4">
+                                                <Canvas Width="20" Height="20">
+                                                    <Path Data="{StaticResource IconVideo}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Fill="Transparent"/>
+                                                </Canvas>
+                                            </Viewbox>
+                                            <TextBlock Text="MP4 VIDEO" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center"/>
                                         </StackPanel>
                                     </Grid>
                                 </Border>
 
-                                <TextBlock Grid.Row="1" Text="{Binding FileName}" Foreground="#FFF1F5F9" FontSize="11.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,6,0,0"/>
-                                <TextBlock Grid.Row="2" Text="{Binding Subtitle}" Foreground="#FF94A3B8" FontSize="10.5"/>
+                                <TextBlock Grid.Row="1" Text="{Binding FileName}" Foreground="{DynamicResource TextBrush}" FontSize="11.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,6,0,0"/>
+                                <TextBlock Grid.Row="2" Text="{Binding Subtitle}" Foreground="{DynamicResource MutedBrush}" FontSize="10.5"/>
                             </Grid>
                         </Border>
                     </DataTemplate>

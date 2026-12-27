@@ -1,0 +1,13 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <SolidColorBrush x:Key="StageBrush" Color="#FFD9E0EB"/> <!-- behind the capture -->
+    <SolidColorBrush x:Key="BarBrush" Color="#FFF7F9FC"/> <!-- title bar, tools, panels -->
+    <SolidColorBrush x:Key="RaisedBrush" Color="#FFE4EAF4"/> <!-- hover, active tool -->
+    <SolidColorBrush x:Key="LineBrush" Color="#FFC5CFDF"/> <!-- dividers -->
+    <SolidColorBrush x:Key="TextBrush" Color="#FF18202F"/> <!-- text, selected segment background -->
+    <SolidColorBrush x:Key="MutedBrush" Color="#FF4C5870"/> <!-- secondary text, input borders -->
+    <SolidColorBrush x:Key="AccentBrush" Color="#FF2563EB"/> <!-- Copy button, corner brackets, sliders -->
+    <SolidColorBrush x:Key="OnAccentBrush" Color="#FFFFFFFF"/> <!-- text on AccentBrush -->
+    <SolidColorBrush x:Key="RecordBrush" Color="#FFFF6B5E"/> <!-- recording dot and frame -->
+    <SolidColorBrush x:Key="CloseHoverBrush" Color="#FFC42B1C"/>
+</ResourceDictionary>

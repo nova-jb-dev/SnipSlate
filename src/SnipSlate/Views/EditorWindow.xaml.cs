@@ -27,9 +27,7 @@ public class CarouselCardViewModel
     public required string FileName { get; init; }
     public required MediaKind Kind { get; init; }
     public BitmapSource? Thumbnail { get; init; }
-    public required System.Windows.Media.Brush BorderBrush { get; init; }
-    public required System.Windows.Media.Brush CardBackground { get; init; }
-    public required Thickness CardBorderThickness { get; init; }
+    public bool IsSelected { get; init; }
     public Visibility ImageVisibility => Kind == MediaKind.Image ? Visibility.Visible : Visibility.Collapsed;
     public Visibility VideoVisibility => Kind == MediaKind.Video ? Visibility.Visible : Visibility.Collapsed;
 }
@@ -169,8 +167,9 @@ public partial class EditorWindow : Window
     public void RefreshHotkeyLabels()
     {
         var s = _settings.Current;
-        NewPhotoBtnText.Text = $"📷 Photo Capture ({s.PhotoHotkey})";
-        NewVideoBtnText.Text = $"🎥 Video Capture ({s.VideoHotkey})";
+        NewPhotoBtnText.Text = $"Photo Capture ({s.PhotoHotkey})";
+        NewVideoBtnText.Text = $"Video Capture ({s.VideoHotkey})";
+        EmptyStateHintText.Text = $"Press {s.PhotoHotkey} for Photo Capture or {s.VideoHotkey} for Video Capture";
     }
 
     public void LoadFile(string filePath)
@@ -231,7 +230,7 @@ public partial class EditorWindow : Window
             VideoPlayerElement.Source = new Uri(item.FilePath, UriKind.Absolute);
             VideoPlayerElement.Play();
             _isVideoPlaying = true;
-            VideoPlayPauseBtn.Content = "⏸ Pause";
+            VideoPlayPauseBtn.Content = "Pause";
             _videoTimer.Start();
             StatusText.Text = $"{item.FileName}  •  MP4 Video";
         }
@@ -252,13 +251,7 @@ public partial class EditorWindow : Window
                 FileName = item.FileName,
                 Kind = item.Kind,
                 Thumbnail = item.Kind == MediaKind.Image ? LibraryWindow.CreateThumbnail(item.FilePath) : null,
-                BorderBrush = isSelected
-                    ? new SolidColorBrush(Color.FromRgb(96, 165, 250))
-                    : new SolidColorBrush(Color.FromRgb(51, 65, 85)),
-                CardBackground = isSelected
-                    ? new SolidColorBrush(Color.FromRgb(30, 58, 138))
-                    : new SolidColorBrush(Color.FromRgb(30, 41, 59)),
-                CardBorderThickness = isSelected ? new Thickness(2) : new Thickness(1)
+                IsSelected = isSelected
             };
         }).ToList();
 
@@ -784,7 +777,6 @@ public partial class EditorWindow : Window
             Foreground = new SolidColorBrush(color),
             CaretBrush = new SolidColorBrush(color),
             Background = startEditing ? new SolidColorBrush(Color.FromArgb(95, 15, 23, 42)) : Brushes.Transparent,
-            BorderBrush = new SolidColorBrush(Color.FromRgb(56, 189, 248)),
             BorderThickness = new Thickness(startEditing ? 1.5 : 0),
             FontSize = Math.Clamp(double.IsNaN(fontSize) ? 18 : fontSize, 8, 96),
             FontWeight = FontWeights.SemiBold,
@@ -796,6 +788,7 @@ public partial class EditorWindow : Window
             Cursor = startEditing ? System.Windows.Input.Cursors.IBeam : System.Windows.Input.Cursors.SizeAll,
             Tag = dto
         };
+        tb.SetResourceReference(System.Windows.Controls.Control.BorderBrushProperty, "AccentBrush");
 
         void EnterEditMode()
         {
@@ -1196,12 +1189,12 @@ public partial class EditorWindow : Window
         {
             Width = Math.Max(4, rect.Width),
             Height = Math.Max(4, rect.Height),
-            Stroke = new SolidColorBrush(Color.FromRgb(56, 189, 248)),
             StrokeThickness = 1.5,
             StrokeDashArray = new DoubleCollection { 4, 3 },
             Fill = Brushes.Transparent,
             IsHitTestVisible = false
         };
+        _selectionOutlineRect.SetResourceReference(Shape.StrokeProperty, "AccentBrush");
         Canvas.SetLeft(_selectionOutlineRect, rect.Left);
         Canvas.SetTop(_selectionOutlineRect, rect.Top);
         AnnotationCanvas.Children.Add(_selectionOutlineRect);
@@ -1530,11 +1523,11 @@ public partial class EditorWindow : Window
         {
             Width = _cropRect.Width,
             Height = _cropRect.Height,
-            Stroke = new SolidColorBrush(Color.FromRgb(56, 189, 248)),
             StrokeThickness = borderThickness,
             Fill = Brushes.Transparent,
             IsHitTestVisible = false
         };
+        borderRect.SetResourceReference(Shape.StrokeProperty, "AccentBrush");
         Canvas.SetLeft(borderRect, _cropRect.Left);
         Canvas.SetTop(borderRect, _cropRect.Top);
         CropOverlayCanvas.Children.Add(borderRect);
@@ -1563,12 +1556,12 @@ public partial class EditorWindow : Window
         {
             Width = size,
             Height = size,
-            Fill = Brushes.White,
-            Stroke = new SolidColorBrush(Color.FromRgb(2, 132, 199)),
             StrokeThickness = stroke,
             Cursor = cursor,
             Tag = handle
         };
+        rect.SetResourceReference(Shape.FillProperty, "OnAccentBrush");
+        rect.SetResourceReference(Shape.StrokeProperty, "AccentBrush");
         Canvas.SetLeft(rect, left);
         Canvas.SetTop(rect, top);
         CropOverlayCanvas.Children.Add(rect);
@@ -1955,7 +1948,7 @@ public partial class EditorWindow : Window
         _isVideoPlaying = false;
         VideoPlayerElement.Stop();
         VideoPlayerElement.Source = null;
-        VideoPlayPauseBtn.Content = "▶ Play";
+        VideoPlayPauseBtn.Content = "Play";
         VideoSeekSlider.Value = 0;
         VideoTimeText.Text = "00:00 / 00:00";
     }
@@ -1967,13 +1960,13 @@ public partial class EditorWindow : Window
         {
             VideoPlayerElement.Pause();
             _isVideoPlaying = false;
-            VideoPlayPauseBtn.Content = "▶ Play";
+            VideoPlayPauseBtn.Content = "Play";
         }
         else
         {
             VideoPlayerElement.Play();
             _isVideoPlaying = true;
-            VideoPlayPauseBtn.Content = "⏸ Pause";
+            VideoPlayPauseBtn.Content = "Pause";
         }
     }
 
@@ -1981,7 +1974,7 @@ public partial class EditorWindow : Window
     {
         VideoPlayerElement.Stop();
         _isVideoPlaying = false;
-        VideoPlayPauseBtn.Content = "▶ Play";
+        VideoPlayPauseBtn.Content = "Play";
         VideoSeekSlider.Value = 0;
     }
 
@@ -1996,7 +1989,7 @@ public partial class EditorWindow : Window
     private void VideoPlayer_MediaEnded(object sender, RoutedEventArgs e)
     {
         _isVideoPlaying = false;
-        VideoPlayPauseBtn.Content = "▶ Play";
+        VideoPlayPauseBtn.Content = "Play";
         VideoPlayerElement.Position = TimeSpan.Zero;
     }
 

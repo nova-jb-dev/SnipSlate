@@ -55,6 +55,7 @@ public partial class App : Application
         bool startMinimizedToTray = e.Args.Any(a => a.Equals("--startup", StringComparison.OrdinalIgnoreCase));
 
         _coordinator = new CaptureCoordinator();
+        ThemeService.Initialize(_coordinator.Settings.Current.Theme);
         StartupRegistrationService.EnsureStartupOnLaunch(_coordinator.Settings);
         SetupTrayIcon();
         _coordinator.Initialize(startMinimizedToTray);
@@ -110,6 +111,7 @@ public partial class App : Application
             _trayIcon = null;
         }
 
+        ThemeService.Shutdown();
         _coordinator?.Dispose();
         _singleInstanceMutex?.ReleaseMutex();
         _singleInstanceMutex?.Dispose();
@@ -123,6 +125,7 @@ public partial class App : Application
             _trayIcon.Visible = false;
             _trayIcon.Dispose();
         }
+        ThemeService.Shutdown();
         _coordinator?.Dispose();
         base.OnExit(e);
     }

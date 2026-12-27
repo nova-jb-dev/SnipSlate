@@ -3,6 +3,13 @@ using System.Text.Json.Serialization;
 
 namespace SnipSlate.Models;
 
+public enum AppTheme
+{
+    System,
+    Dark,
+    Light
+}
+
 public enum CaptureMode
 {
     Photo,
@@ -70,6 +77,7 @@ public class AppSettings
     public List<string> RecentFiles { get; set; } = new();
     public string? LastOpenedFile { get; set; }
     public bool CarouselOnSide { get; set; } = false;
+    public AppTheme Theme { get; set; } = AppTheme.Dark;
 
     // Windows startup integration
     public bool RunAtStartup { get; set; } = true;

@@ -15,23 +15,36 @@ public partial class SettingsWindow : Window
     };
 
     private readonly SettingsService _settingsService;
+    private readonly AppTheme _initialTheme;
+    private bool _loading;
 
     public SettingsWindow(SettingsService settingsService)
     {
         InitializeComponent();
         SnipSlate.Native.Win32Native.EnableDarkTitleBar(this);
         _settingsService = settingsService;
+        _initialTheme = _settingsService.Current.Theme;
 
+        ThemeCombo.ItemsSource = Enum.GetValues<AppTheme>();
         PhotoKeyCombo.ItemsSource = AvailableKeys;
         VideoKeyCombo.ItemsSource = AvailableKeys;
         FullScreenKeyCombo.ItemsSource = AvailableKeys;
 
         LoadFromSettings();
+        Closed += (_, _) =>
+        {
+            if (DialogResult != true)
+            {
+                ThemeService.ApplyTheme(_initialTheme);
+            }
+        };
     }
 
     private void LoadFromSettings()
     {
+        _loading = true;
         var s = _settingsService.Current;
+        ThemeCombo.SelectedItem = s.Theme;
         PhotoCtrlCheck.IsChecked = s.PhotoHotkey.Ctrl;
         PhotoShiftCheck.IsChecked = s.PhotoHotkey.Shift;
         PhotoAltCheck.IsChecked = s.PhotoHotkey.Alt;
@@ -58,6 +71,16 @@ public partial class SettingsWindow : Window
         FfmpegStatusText.Text = resolved is not null
             ? $"Detected FFmpeg: {resolved}"
             : "FFmpeg not detected yet (click Auto-Get or Browse for video recording).";
+        _loading = false;
+    }
+
+    private void ThemeCombo_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (_loading) return;
+        if (ThemeCombo.SelectedItem is AppTheme theme)
+        {
+            ThemeService.ApplyTheme(theme);
+        }
     }
 
     private void BrowseFolder_Click(object sender, RoutedEventArgs e)
@@ -159,6 +182,12 @@ public partial class SettingsWindow : Window
             s.VideoCrf = Math.Clamp(crf, 16, 32);
         }
 
+        if (ThemeCombo.SelectedItem is AppTheme selectedTheme)
+        {
+            s.Theme = selectedTheme;
+            ThemeService.ApplyTheme(selectedTheme);
+        }
+
         s.CustomFfmpegPath = FfmpegPathBox.Text.Trim();
 
         _settingsService.Save();
@@ -168,6 +197,7 @@ public partial class SettingsWindow : Window
 
     private void Cancel_Click(object sender, RoutedEventArgs e)
     {
+        ThemeService.ApplyTheme(_initialTheme);
         DialogResult = false;
         Close();
     }

@@ -7,7 +7,8 @@
         Topmost="True"
         ShowInTaskbar="False"
         SizeToContent="WidthAndHeight"
-        ResizeMode="NoResize">
+        ResizeMode="NoResize"
+        FontFamily="Segoe UI">
     <Border Background="#EE1E1E24"
             BorderBrush="#FF3B82F6"
             BorderThickness="1.5"

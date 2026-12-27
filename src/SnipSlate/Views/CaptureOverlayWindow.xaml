@@ -6,6 +6,7 @@
         Topmost="True"
         ShowInTaskbar="False"
         ResizeMode="NoResize"
+        FontFamily="Segoe UI"
         Cursor="Cross">
     <Grid x:Name="RootGrid">
         <!-- Frozen desktop snapshot -->
