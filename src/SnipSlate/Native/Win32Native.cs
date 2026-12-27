@@ -15,6 +15,12 @@ public sealed class WindowRectInfo
 public static class Win32Native
 {
     public const int WM_HOTKEY = 0x0312;
+    public const int WM_NCHITTEST = 0x0084;
+    public const int WM_NCLBUTTONDOWN = 0x00A1;
+    public const int WM_NCLBUTTONUP = 0x00A2;
+    public const int WM_NCMOUSELEAVE = 0x02A2;
+    public const int HTMAXBUTTON = 9;
+
     public const uint MOD_ALT = 0x0001;
     public const uint MOD_CONTROL = 0x0002;
     public const uint MOD_SHIFT = 0x0004;
@@ -30,6 +36,9 @@ public static class Win32Native
     private const int GWL_EXSTYLE = -20;
     private const int WS_EX_TRANSPARENT = 0x00000020;
     private const int WS_EX_TOOLWINDOW = 0x00000080;
+    private const int SM_CXSIZEFRAME = 32;
+    private const int SM_CYSIZEFRAME = 33;
+    private const int SM_CXPADDEDBORDER = 92;
 
     private const uint INPUT_MOUSE = 0;
     private const uint MOUSEEVENTF_WHEEL = 0x0800;
@@ -80,6 +89,191 @@ public static class Win32Native
             SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | WS_EX_TRANSPARENT);
         else
             SetWindowLong(hwnd, GWL_EXSTYLE, exStyle & ~WS_EX_TRANSPARENT);
+    }
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int nIndex);
+
+    [DllImport("gdi32.dll")]
+    public static extern bool DeleteObject(IntPtr hObject);
+
+    public static System.Windows.Thickness GetMaximizedBorderThicknessDip(double dpiScaleX, double dpiScaleY)
+    {
+        try
+        {
+            int pad = GetSystemMetrics(SM_CXPADDEDBORDER);
+            int frameX = GetSystemMetrics(SM_CXSIZEFRAME) + pad;
+            int frameY = GetSystemMetrics(SM_CYSIZEFRAME) + pad;
+            double x = frameX / Math.Max(0.5, dpiScaleX);
+            double y = frameY / Math.Max(0.5, dpiScaleY);
+            return new System.Windows.Thickness(x, y, x, y);
+        }
+        catch
+        {
+            return new System.Windows.Thickness(7);
+        }
+    }
+
+    [Flags]
+    private enum SIIGBF : uint
+    {
+        SIIGBF_RESIZETOFIT = 0x00,
+        SIIGBF_BIGGERSIZEOK = 0x01,
+        SIIGBF_MEMORYONLY = 0x02,
+        SIIGBF_ICONONLY = 0x04,
+        SIIGBF_THUMBNAILONLY = 0x08,
+        SIIGBF_INCACHEONLY = 0x10
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SIZE
+    {
+        public int cx;
+        public int cy;
+    }
+
+    [ComImport]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    [Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b")]
+    private interface IShellItemImageFactory
+    {
+        [PreserveSig]
+        int GetImage(SIZE size, SIIGBF flags, out IntPtr phbm);
+    }
+
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    private struct PROPERTYKEY
+    {
+        public Guid fmtid;
+        public uint pid;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    private struct PROPVARIANT
+    {
+        [FieldOffset(0)] public ushort vt;
+        [FieldOffset(8)] public ulong uhVal;
+        [FieldOffset(8)] public long hVal;
+        [FieldOffset(8)] public IntPtr ptr;
+    }
+
+    [ComImport]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    [Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99")]
+    private interface IPropertyStore
+    {
+        [PreserveSig] int GetCount(out uint cProps);
+        [PreserveSig] int GetAt(uint iProp, out PROPERTYKEY pkey);
+        [PreserveSig] int GetValue(ref PROPERTYKEY key, out PROPVARIANT pv);
+        [PreserveSig] int SetValue(ref PROPERTYKEY key, ref PROPVARIANT pv);
+        [PreserveSig] int Commit();
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = true)]
+    private static extern int SHCreateItemFromParsingName(
+        string pszPath,
+        IntPtr pbc,
+        [MarshalAs(UnmanagedType.LPStruct)] Guid riid,
+        [MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory ppv);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = true)]
+    private static extern int SHGetPropertyStoreFromParsingName(
+        string pszPath,
+        IntPtr pbc,
+        int flags,
+        [MarshalAs(UnmanagedType.LPStruct)] Guid riid,
+        [MarshalAs(UnmanagedType.Interface)] out IPropertyStore ppv);
+
+    [DllImport("ole32.dll")]
+    private static extern int PropVariantClear(ref PROPVARIANT pvar);
+
+    private static readonly Guid IidShellItemImageFactory = new("bcc18b79-ba16-442f-80c4-8a59c30c463b");
+    private static readonly Guid IidPropertyStore = new("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99");
+    private static readonly PROPERTYKEY PkeyMediaDuration = new()
+    {
+        fmtid = new Guid("64440490-4C8B-11D1-8B70-080036B11A03"),
+        pid = 3
+    };
+
+    /// <summary>
+    /// Gets a real video frame thumbnail via Windows Shell IShellItemImageFactory (no FFmpeg required).
+    /// Must be called on a Windows thread (prefer STA for Shell handlers). Returns null if unavailable.
+    /// </summary>
+    public static System.Windows.Media.Imaging.BitmapSource? TryGetShellThumbnail(string filePath, int width, int height)
+    {
+        IntPtr hBitmap = IntPtr.Zero;
+        IShellItemImageFactory? factory = null;
+        try
+        {
+            int hr = SHCreateItemFromParsingName(filePath, IntPtr.Zero, IidShellItemImageFactory, out factory);
+            if (hr != 0 || factory is null) return null;
+
+            hr = factory.GetImage(
+                new SIZE { cx = Math.Max(16, width), cy = Math.Max(16, height) },
+                SIIGBF.SIIGBF_THUMBNAILONLY | SIIGBF.SIIGBF_BIGGERSIZEOK,
+                out hBitmap);
+
+            if (hr != 0 || hBitmap == IntPtr.Zero) return null;
+
+            var source = System.Windows.Interop.Imaging.CreateBitmapSourceFromHBitmap(
+                hBitmap,
+                IntPtr.Zero,
+                System.Windows.Int32Rect.Empty,
+                System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
+            source.Freeze();
+            return source;
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            if (hBitmap != IntPtr.Zero) DeleteObject(hBitmap);
+            if (factory is not null) Marshal.ReleaseComObject(factory);
+        }
+    }
+
+    /// <summary>
+    /// Reads video duration from the Windows Shell property store (PKEY_Media_Duration).
+    /// Returns null if the duration cannot be read.
+    /// </summary>
+    public static TimeSpan? TryGetShellMediaDuration(string filePath)
+    {
+        IPropertyStore? store = null;
+        PROPVARIANT pv = default;
+        try
+        {
+            // GPS_DEFAULT = 0
+            int hr = SHGetPropertyStoreFromParsingName(filePath, IntPtr.Zero, 0, IidPropertyStore, out store);
+            if (hr != 0 || store is null) return null;
+
+            var key = PkeyMediaDuration;
+            hr = store.GetValue(ref key, out pv);
+            if (hr != 0) return null;
+
+            // VT_UI8 = 21, VT_I8 = 20 (100-nanosecond units, same as TimeSpan ticks)
+            const ushort VT_I8 = 20;
+            const ushort VT_UI8 = 21;
+            if (pv.vt == VT_UI8 && pv.uhVal > 0 && pv.uhVal <= long.MaxValue)
+            {
+                return TimeSpan.FromTicks((long)pv.uhVal);
+            }
+            if (pv.vt == VT_I8 && pv.hVal > 0)
+            {
+                return TimeSpan.FromTicks(pv.hVal);
+            }
+            return null;
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            try { PropVariantClear(ref pv); } catch { }
+            if (store is not null) Marshal.ReleaseComObject(store);
+        }
     }
 
     [DllImport("user32.dll")]

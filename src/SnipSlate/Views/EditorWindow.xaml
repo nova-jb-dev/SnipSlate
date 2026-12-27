@@ -1,404 +1,746 @@
 <Window x:Class="SnipSlate.Views.EditorWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="SnipSlate — Capture &amp; Editor"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="SnipSlate"
         Icon="pack://application:,,,/SnipSlate;component/Assets/SnipSlate.ico"
         FontFamily="Segoe UI"
-        Width="1220"
+        FontSize="13"
+        Width="1280"
         Height="800"
         MinWidth="860"
         MinHeight="560"
+        WindowStyle="SingleBorderWindow"
+        ResizeMode="CanResize"
         WindowStartupLocation="CenterScreen"
-        Background="{DynamicResource StageBrush}"
+        Background="{DynamicResource BarBrush}"
         Foreground="{DynamicResource TextBrush}">
-    <Window.Resources>
-        <Style x:Key="ToolBtnStyle" TargetType="ToggleButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
-            <Setter Property="Padding" Value="9,5"/>
-            <Setter Property="Margin" Value="0,2,4,2"/>
-            <Setter Property="FontSize" Value="12"/>
-        </Style>
-        <Style x:Key="ActionBtnStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-            <Setter Property="Padding" Value="10,5"/>
-            <Setter Property="Margin" Value="0,2,5,2"/>
-            <Setter Property="FontSize" Value="12"/>
-        </Style>
-    </Window.Resources>
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="48"
+                            ResizeBorderThickness="6"
+                            GlassFrameThickness="0,0,0,1"
+                            CornerRadius="0"
+                            UseAeroCaptionButtons="False"/>
+    </shell:WindowChrome.WindowChrome>
 
-    <Grid>
+    <Grid x:Name="ChromeRootGrid" Background="{DynamicResource BarBrush}">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="48"/>
             <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- Row 0: Primary Capture & File Bar -->
-        <Border Grid.Row="0" Background="{DynamicResource BarBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="12,8">
-            <DockPanel LastChildFill="False">
-                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
-                    <ContentControl Template="{StaticResource SnipSlateMark}" Width="22" Height="22" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                    <TextBlock Text="SnipSlate" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" Margin="0,0,14,0"/>
+        <!-- Row 0: Custom WindowChrome Title Bar (48 high) -->
+        <Border Grid.Row="0"
+                Background="{DynamicResource BarBrush}"
+                BorderBrush="{DynamicResource LineBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="14,0,0,0">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
 
-                    <Button x:Name="NewPhotoBtn" Click="NewPhotoBtn_Click" Style="{StaticResource ActionBtnStyle}" Padding="12,6" Margin="0,0,6,0" FontWeight="SemiBold">
+                <!-- Left: Mark, Brand, Photo, Video -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ContentControl Template="{StaticResource SnipSlateMark}"
+                                    Width="24" Height="24"
+                                    VerticalAlignment="Center"/>
+                    <TextBlock Text="SnipSlate"
+                               FontSize="14"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextBrush}"
+                               VerticalAlignment="Center"
+                               Margin="8,0,14,0"/>
+
+                    <Button x:Name="NewPhotoBtn"
+                            Click="NewPhotoBtn_Click"
+                            Style="{StaticResource GhostButtonStyle}"
+                            Margin="0,0,4,0"
+                            ToolTip="New photo capture"
+                            AutomationProperties.Name="Photo capture"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Viewbox Width="15" Height="15" Margin="0,0,6,0">
+                            <Viewbox Width="18" Height="18" Margin="0,0,8,0">
                                 <Canvas Width="20" Height="20">
                                     <Path Data="{StaticResource IconPhoto}" Style="{StaticResource IconPathStyle}"/>
                                 </Canvas>
                             </Viewbox>
-                            <TextBlock x:Name="NewPhotoBtnText" Text="Photo Capture (Ctrl+Q)" VerticalAlignment="Center"/>
+                            <TextBlock Text="Photo" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="PhotoShortcutHint"
+                                       Text="Ctrl+Q"
+                                       Foreground="{DynamicResource MutedBrush}"
+                                       Margin="8,0,0,0"
+                                       VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
-                    <Button x:Name="NewVideoBtn" Click="NewVideoBtn_Click" Style="{StaticResource ActionBtnStyle}" Padding="12,6" Margin="0,0,14,0" FontWeight="SemiBold">
+
+                    <Button x:Name="NewVideoBtn"
+                            Click="NewVideoBtn_Click"
+                            Style="{StaticResource GhostButtonStyle}"
+                            ToolTip="New video capture"
+                            AutomationProperties.Name="Video capture"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Viewbox Width="15" Height="15" Margin="0,0,6,0">
+                            <Viewbox Width="18" Height="18" Margin="0,0,8,0">
                                 <Canvas Width="20" Height="20">
                                     <Path Data="{StaticResource IconVideo}" Style="{StaticResource IconPathStyle}"/>
                                 </Canvas>
                             </Viewbox>
-                            <TextBlock x:Name="NewVideoBtnText" Text="Video Capture (Ctrl+Shift+Q)" VerticalAlignment="Center"/>
+                            <TextBlock Text="Video" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="VideoShortcutHint"
+                                       Text="Ctrl+Shift+Q"
+                                       Foreground="{DynamicResource MutedBrush}"
+                                       Margin="8,0,0,0"
+                                       VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
                 </StackPanel>
 
-                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-                    <Button x:Name="OpenFileExplorerBtn" Click="OpenInExplorer_Click" Style="{StaticResource ActionBtnStyle}" ToolTip="Open File Explorer with this specific file selected">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Viewbox Width="15" Height="15" Margin="0,0,6,0">
-                                <Canvas Width="20" Height="20">
-                                    <Path Data="{StaticResource IconFolder}" Style="{StaticResource IconPathStyle}"/>
-                                </Canvas>
-                            </Viewbox>
-                            <TextBlock Text="Open in File Explorer" VerticalAlignment="Center"/>
-                        </StackPanel>
+                <!-- Center: File name (centred, shortened with ellipsis, draggable title bar area) -->
+                <TextBlock x:Name="TitleFileNameText"
+                           Grid.Column="1"
+                           Text=""
+                           Foreground="{DynamicResource MutedBrush}"
+                           FontSize="13"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis"
+                           Margin="12,0"
+                           IsHitTestVisible="False"/>
+
+                <!-- Right: Explorer, Save a copy, Copy image/video, Settings, Window buttons -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="OpenFileExplorerBtn"
+                            Click="OpenInExplorer_Click"
+                            Style="{StaticResource GhostButtonStyle}"
+                            Padding="8,0"
+                            Margin="0,0,4,0"
+                            ToolTip="Show in File Explorer"
+                            AutomationProperties.Name="Show in File Explorer"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                        <Viewbox Width="18" Height="18">
+                            <Canvas Width="20" Height="20">
+                                <Path Data="{StaticResource IconFolder}" Style="{StaticResource IconPathStyle}"/>
+                            </Canvas>
+                        </Viewbox>
                     </Button>
-                    <Button Click="CopyImage_Click" Style="{StaticResource AccentButtonStyle}" Padding="11,6" Margin="0,2,6,2" FontSize="12">
+
+                    <Button x:Name="SaveCopyBtn"
+                            Content="Save a copy"
+                            Click="SaveAs_Click"
+                            Style="{StaticResource GhostButtonStyle}"
+                            Margin="0,0,4,0"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
+
+                    <Button x:Name="CopyPrimaryBtn"
+                            Click="CopyPrimary_Click"
+                            Style="{StaticResource PrimaryAccentButtonStyle}"
+                            Margin="0,0,4,0"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Viewbox Width="15" Height="15" Margin="0,0,6,0">
+                            <Viewbox Width="18" Height="18" Margin="0,0,8,0">
                                 <Canvas Width="20" Height="20">
                                     <Path Data="{StaticResource IconCopy}" Style="{StaticResource IconPathStyle}"/>
                                 </Canvas>
                             </Viewbox>
-                            <TextBlock Text="Copy Image" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="CopyPrimaryBtnText" Text="Copy image" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
-                    <Button Content="Save" Click="SaveImage_Click" Style="{StaticResource ActionBtnStyle}"/>
-                    <Button Click="SettingsBtn_Click" Style="{StaticResource ActionBtnStyle}" Margin="0,2,0,2">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Viewbox Width="15" Height="15" Margin="0,0,6,0">
-                                <Canvas Width="20" Height="20">
-                                    <Path Data="{StaticResource IconSettings}" Style="{StaticResource IconPathStyle}"/>
-                                </Canvas>
-                            </Viewbox>
-                            <TextBlock Text="Settings" VerticalAlignment="Center"/>
-                        </StackPanel>
+
+                    <Button x:Name="SettingsBtn"
+                            Click="SettingsBtn_Click"
+                            Style="{StaticResource GhostButtonStyle}"
+                            Padding="8,0"
+                            ToolTip="Settings"
+                            AutomationProperties.Name="Settings"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                        <Viewbox Width="18" Height="18">
+                            <Canvas Width="20" Height="20">
+                                <Path Data="{StaticResource IconSettings}" Style="{StaticResource IconPathStyle}"/>
+                            </Canvas>
+                        </Viewbox>
                     </Button>
+
+                    <!-- Caption Window Buttons (Minimise, Maximise/Restore, Close) -->
+                    <StackPanel Orientation="Horizontal" Margin="6,0,0,0" VerticalAlignment="Stretch">
+                        <Button x:Name="MinimizeBtn"
+                                Click="MinimizeBtn_Click"
+                                Style="{StaticResource CaptionButtonStyle}"
+                                ToolTip="Minimise"
+                                AutomationProperties.Name="Minimise"
+                                shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                            <Path Data="M 0 5 H 10" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1" Width="10" Height="10"/>
+                        </Button>
+                        <Button x:Name="MaximizeBtn"
+                                Click="MaximizeBtn_Click"
+                                Style="{StaticResource CaptionButtonStyle}"
+                                ToolTip="Maximise"
+                                AutomationProperties.Name="Maximise"
+                                shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                            <Path x:Name="MaximizeGlyph" Data="M 0.5 0.5 H 9.5 V 9.5 H 0.5 Z" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1" Fill="Transparent" Width="10" Height="10"/>
+                        </Button>
+                        <Button x:Name="CloseBtn"
+                                Click="CloseBtn_Click"
+                                Style="{StaticResource CaptionCloseButtonStyle}"
+                                ToolTip="Close"
+                                AutomationProperties.Name="Close"
+                                shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                            <Path Data="M 0.5 0.5 L 9.5 9.5 M 9.5 0.5 L 0.5 9.5" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1" Width="10" Height="10"/>
+                        </Button>
+                    </StackPanel>
                 </StackPanel>
-            </DockPanel>
+            </Grid>
         </Border>
 
-        <!-- Row 1: Annotation Toolbar -->
-        <Border x:Name="AnnotationToolbar" Grid.Row="1" Background="{DynamicResource BarBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="12,6">
-            <WrapPanel VerticalAlignment="Center">
-                <ToggleButton x:Name="ToolSelect" Click="ToolButton_Click" Tag="Select" Style="{StaticResource ToolBtnStyle}">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Viewbox Width="14" Height="14" Margin="0,0,5,0"><Canvas Width="20" Height="20"><Path Data="{StaticResource IconSelect}" Style="{StaticResource IconPathStyle}"/></Canvas></Viewbox>
-                        <TextBlock Text="Select" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </ToggleButton>
-                <ToggleButton x:Name="ToolArrow" Click="ToolButton_Click" Tag="Arrow" Style="{StaticResource ToolBtnStyle}">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Viewbox Width="14" Height="14" Margin="0,0,5,0"><Canvas Width="20" Height="20"><Path Data="{StaticResource IconArrow}" Style="{StaticResource IconPathStyle}"/></Canvas></Viewbox>
-                        <TextBlock Text="Arrow" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </ToggleButton>
-                <ToggleButton x:Name="ToolRectangle" Click="ToolButton_Click" Tag="Rectangle" Style="{StaticResource ToolBtnStyle}">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Viewbox Width="14" Height="14" Margin="0,0,5,0"><Canvas Width="20" Height="20"><Path Data="{StaticResource IconBox}" Style="{StaticResource IconPathStyle}"/></Canvas></Viewbox>
-                        <TextBlock Text="Box" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </ToggleButton>
-                <ToggleButton x:Name="ToolEllipse" Click="ToolButton_Click" Tag="Ellipse" Style="{StaticResource ToolBtnStyle}">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Viewbox Width="14" Height="14" Margin="0,0,5,0"><Canvas Width="20" Height="20"><Path Data="{StaticResource IconCircle}" Style="{StaticResource IconPathStyle}"/></Canvas></Viewbox>
-                        <TextBlock Text="Circle" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </ToggleButton>
-                <ToggleButton x:Name="ToolLine" Click="ToolButton_Click" Tag="Line" Style="{StaticResource ToolBtnStyle}">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Viewbox Width="14" Height="14" Margin="0,0,5,0"><Canvas Width="20" Height="20"><Path Data="{StaticResource IconLine}" Style="{StaticResource IconPathStyle}"/></Canvas></Viewbox>
-                        <TextBlock Text="Line" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </ToggleButton>
-                <ToggleButton x:Name="ToolPen" Click="ToolButton_Click" Tag="Pen" Style="{StaticResource ToolBtnStyle}">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Viewbox Width="14" Height="14" Margin="0,0,5,0"><Canvas Width="20" Height="20"><Path Data="{StaticResource IconPen}" Style="{StaticResource IconPathStyle}"/></Canvas></Viewbox>
-                        <TextBlock Text="Pen" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </ToggleButton>
-                <ToggleButton x:Name="ToolHighlighter" Click="ToolButton_Click" Tag="Highlighter" Style="{StaticResource ToolBtnStyle}">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Viewbox Width="14" Height="14" Margin="0,0,5,0"><Canvas Width="20" Height="20"><Path Data="{StaticResource IconHighlight}" Style="{StaticResource IconPathStyle}"/></Canvas></Viewbox>
-                        <TextBlock Text="Highlight" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </ToggleButton>
-                <ToggleButton x:Name="ToolText" Click="ToolButton_Click" Tag="Text" Style="{StaticResource ToolBtnStyle}">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Viewbox Width="14" Height="14" Margin="0,0,5,0"><Canvas Width="20" Height="20"><Path Data="{StaticResource IconText}" Style="{StaticResource IconPathStyle}"/></Canvas></Viewbox>
-                        <TextBlock Text="Text" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </ToggleButton>
-                <ToggleButton x:Name="ToolBlur" Click="ToolButton_Click" Tag="Blur" Style="{StaticResource ToolBtnStyle}">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Viewbox Width="14" Height="14" Margin="0,0,5,0"><Canvas Width="20" Height="20"><Path Data="{StaticResource IconHide}" Style="{StaticResource IconPathStyle}"/></Canvas></Viewbox>
-                        <TextBlock Text="Hide" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </ToggleButton>
-                <ToggleButton x:Name="ToolCrop" Click="ToolCrop_Click" Style="{StaticResource ToolBtnStyle}" ToolTip="Crop screenshot (drag corners or edges to resize)">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Viewbox Width="14" Height="14" Margin="0,0,5,0"><Canvas Width="20" Height="20"><Path Data="{StaticResource IconCrop}" Style="{StaticResource IconPathStyle}"/></Canvas></Viewbox>
-                        <TextBlock Text="Crop" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </ToggleButton>
-
-                <Border Width="1" Height="20" Background="{DynamicResource LineBrush}" Margin="6,0,8,0"/>
-
-                <!-- Color Palette (swatches keep fixed colours) -->
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
-                    <Button Width="21" Height="21" Padding="0" Background="#FFFF3B30" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" Margin="2,0" Click="ColorSwatch_Click" Tag="#FFFF3B30"/>
-                    <Button Width="21" Height="21" Padding="0" Background="#FFFF9500" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" Margin="2,0" Click="ColorSwatch_Click" Tag="#FFFF9500"/>
-                    <Button Width="21" Height="21" Padding="0" Background="#FFFFCC00" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" Margin="2,0" Click="ColorSwatch_Click" Tag="#FFFFCC00"/>
-                    <Button Width="21" Height="21" Padding="0" Background="#FF34C759" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" Margin="2,0" Click="ColorSwatch_Click" Tag="#FF34C759"/>
-                    <Button Width="21" Height="21" Padding="0" Background="#FF0A84FF" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" Margin="2,0" Click="ColorSwatch_Click" Tag="#FF0A84FF"/>
-                    <Button Width="21" Height="21" Padding="0" Background="#FFFFFFFF" BorderBrush="{DynamicResource MutedBrush}" BorderThickness="1" Margin="2,0" Click="ColorSwatch_Click" Tag="#FFFFFFFF"/>
-                    <Button Width="21" Height="21" Padding="0" Background="#FF000000" BorderBrush="{DynamicResource MutedBrush}" BorderThickness="1" Margin="2,0" Click="ColorSwatch_Click" Tag="#FF000000"/>
-                    <Border x:Name="ActiveColorPreview" Width="24" Height="21" CornerRadius="5" Margin="6,0,5,0" BorderBrush="{DynamicResource TextBrush}" BorderThickness="1.5" ToolTip="Active Color"/>
-                    <Button Content="Custom..." Click="CustomColorBtn_Click" Padding="8,4" FontSize="11"/>
-                </StackPanel>
-
-                <!-- Fill toggle for Box / Circle -->
-                <ToggleButton x:Name="FillShapeToggle" Content="Fill" Click="FillShapeToggle_Click" Style="{StaticResource ToolBtnStyle}" Margin="0,2,8,2" ToolTip="Fill Box and Circle shapes with the active color"/>
-
-                <!-- Stroke Size & Font Size -->
-                <TextBlock Text="Stroke:" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="4,0,4,0"/>
-                <Slider x:Name="StrokeSlider" Minimum="1" Maximum="18" Width="75" VerticalAlignment="Center" ValueChanged="StrokeSlider_ValueChanged" PreviewMouseLeftButtonDown="StyleSlider_PreviewMouseLeftButtonDown" PreviewMouseLeftButtonUp="StyleSlider_PreviewMouseLeftButtonUp" LostMouseCapture="StyleSlider_LostMouseCapture"/>
-                <TextBlock x:Name="StrokeValueText" Text="3" VerticalAlignment="Center" Width="22" Foreground="{DynamicResource MutedBrush}" FontSize="11.5" Margin="3,0,8,0"/>
-
-                <TextBlock Text="Text:" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,0,4,0"/>
-                <Slider x:Name="FontSizeSlider" Minimum="10" Maximum="48" Width="70" VerticalAlignment="Center" ValueChanged="FontSizeSlider_ValueChanged" PreviewMouseLeftButtonDown="StyleSlider_PreviewMouseLeftButtonDown" PreviewMouseLeftButtonUp="StyleSlider_PreviewMouseLeftButtonUp" LostMouseCapture="StyleSlider_LostMouseCapture"/>
-                <TextBlock x:Name="FontSizeValueText" Text="18" VerticalAlignment="Center" Width="22" Foreground="{DynamicResource MutedBrush}" FontSize="11.5" Margin="3,0,8,0"/>
-
-                <!-- Hide (Blur / Redact) Options -->
-                <StackPanel x:Name="HideOptionsPanel" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed" Margin="0,0,8,0">
-                    <Border Width="1" Height="20" Background="{DynamicResource LineBrush}" Margin="0,0,8,0"/>
-                    <ToggleButton x:Name="HideModeBlurBtn" Content="Blur" Click="HideModeBlur_Click" Style="{StaticResource ToolBtnStyle}" Margin="0,2,4,2"/>
-                    <ToggleButton x:Name="HideModeRedactBtn" Content="Redact" Click="HideModeRedact_Click" Style="{StaticResource ToolBtnStyle}" Margin="0,2,8,2"/>
-                    <StackPanel x:Name="BlurStrengthPanel" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
-                        <TextBlock Text="Strength" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,0,6,0"/>
-                        <Slider x:Name="BlurStrengthSlider" Minimum="1" Maximum="10" SmallChange="1" LargeChange="1" IsSnapToTickEnabled="True" TickFrequency="1" Width="90" VerticalAlignment="Center" ValueChanged="BlurStrengthSlider_ValueChanged" PreviewMouseLeftButtonDown="StyleSlider_PreviewMouseLeftButtonDown" PreviewMouseLeftButtonUp="StyleSlider_PreviewMouseLeftButtonUp" LostMouseCapture="StyleSlider_LostMouseCapture"/>
-                        <TextBlock x:Name="BlurStrengthValueText" Text="5" VerticalAlignment="Center" Width="20" Foreground="{DynamicResource MutedBrush}" FontSize="11.5" Margin="4,0,0,0"/>
-                    </StackPanel>
-                    <TextBlock x:Name="HideHintText" Text="For passwords and numbers, use Redact." VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" FontSize="12"/>
-                </StackPanel>
-
-                <Button x:Name="UndoBtn" Click="Undo_Click" Style="{StaticResource ActionBtnStyle}" IsEnabled="False">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Viewbox Width="14" Height="14" Margin="0,0,5,0"><Canvas Width="20" Height="20"><Path Data="{StaticResource IconUndo}" Style="{StaticResource IconPathStyle}"/></Canvas></Viewbox>
-                        <TextBlock Text="Undo" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Button>
-                <Button x:Name="RedoBtn" Click="Redo_Click" Style="{StaticResource ActionBtnStyle}" IsEnabled="False">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Viewbox Width="14" Height="14" Margin="0,0,5,0"><Canvas Width="20" Height="20"><Path Data="{StaticResource IconRedo}" Style="{StaticResource IconPathStyle}"/></Canvas></Viewbox>
-                        <TextBlock Text="Redo" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Button>
-                <Button x:Name="DeleteSelectedBtn" Click="DeleteSelectedAnnotation_Click" Style="{StaticResource ActionBtnStyle}" IsEnabled="False" ToolTip="Delete selected annotation (Del)">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Viewbox Width="14" Height="14" Margin="0,0,5,0"><Canvas Width="20" Height="20"><Path Data="{StaticResource IconDelete}" Style="{StaticResource IconPathStyle}"/></Canvas></Viewbox>
-                        <TextBlock Text="Delete" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Button>
-                <Button Content="Clear" Click="ClearAnnotations_Click" Style="{StaticResource ActionBtnStyle}"/>
-            </WrapPanel>
-        </Border>
-
-        <!-- Row 2: Main Content Grid (Viewer + Carousel that can dock Bottom or Side) -->
-        <Grid x:Name="WorkspaceGrid" Grid.Row="2">
+        <!-- Row 1: Body Grid (Editor Area + Captures Panel that docks Right or Bottom) -->
+        <Grid x:Name="BodyGrid" Grid.Row="1">
             <Grid.RowDefinitions>
                 <RowDefinition Height="*"/>
-                <RowDefinition x:Name="BottomCarouselRow" Height="156"/>
+                <RowDefinition x:Name="BottomCapturesRow" Height="0"/>
             </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
-                <ColumnDefinition x:Name="SideCarouselCol" Width="0"/>
+                <ColumnDefinition x:Name="SideCapturesCol" Width="196"/>
             </Grid.ColumnDefinitions>
 
-            <!-- Main Viewer Stage -->
-            <Border Grid.Row="0" Grid.Column="0" Background="{DynamicResource StageBrush}">
-                <Grid>
-                    <!-- Empty State -->
-                    <StackPanel x:Name="EmptyStatePanel" VerticalAlignment="Center" HorizontalAlignment="Center">
-                        <ContentControl Template="{StaticResource SnipSlateMark}" Width="72" Height="72" HorizontalAlignment="Center" Margin="0,0,0,12" Opacity="0.9"/>
-                        <TextBlock Text="SnipSlate" FontSize="30" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center"/>
-                        <TextBlock x:Name="EmptyStateHintText" Text="Press Ctrl+Q for Photo Capture or Ctrl+Shift+Q for Video Capture" Foreground="{DynamicResource MutedBrush}" FontSize="14" Margin="0,8,0,0" HorizontalAlignment="Center"/>
-                    </StackPanel>
+            <!-- Editor Area Grid (Tools Rail left or top + Main Options/Stage column) -->
+            <Grid x:Name="EditorAreaGrid" Grid.Row="0" Grid.Column="0">
+                <Grid.RowDefinitions>
+                    <RowDefinition x:Name="TopToolsRow" Height="0"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition x:Name="LeftToolsCol" Width="72"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
 
-                    <!-- Save Error Banner (never fail silently when saving fails) -->
-                    <Border x:Name="SaveErrorBanner"
-                            Visibility="Collapsed"
-                            VerticalAlignment="Top"
-                            HorizontalAlignment="Center"
-                            Margin="16,12,16,0"
-                            Padding="12,8"
-                            Background="{DynamicResource BarBrush}"
-                            BorderBrush="{DynamicResource RecordBrush}"
-                            BorderThickness="1.5"
-                            CornerRadius="8"
-                            Panel.ZIndex="20">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock x:Name="SaveErrorText" Foreground="{DynamicResource TextBrush}" FontSize="12.5" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="620" Margin="0,0,12,0"/>
-                            <Button Content="Dismiss" Click="DismissSaveError_Click" Padding="8,3" FontSize="11.5"/>
-                        </StackPanel>
-                    </Border>
+                <!-- Single Tools Rail (re-docked between Left Col 0 and Top Row 0) -->
+                <Border x:Name="ToolsRailBorder"
+                        Grid.Row="1" Grid.Column="0"
+                        Background="{DynamicResource BarBrush}"
+                        BorderBrush="{DynamicResource LineBrush}"
+                        BorderThickness="0,0,1,0"
+                        Padding="8,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
 
-                    <!-- Crop Action Bar (shown only while cropping) -->
-                    <Border x:Name="CropActionBar"
-                            Visibility="Collapsed"
-                            VerticalAlignment="Top"
-                            HorizontalAlignment="Center"
-                            Margin="0,12,0,0"
-                            Padding="12,7"
-                            Background="{DynamicResource BarBrush}"
-                            BorderBrush="{DynamicResource AccentBrush}"
-                            BorderThickness="1.5"
-                            CornerRadius="8"
-                            Panel.ZIndex="10">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock x:Name="CropDimensionsText" Text="Crop: 0 × 0 px" Foreground="{DynamicResource TextBrush}" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                            <Button Content="Apply Crop (Enter)" Click="ApplyCrop_Click" Style="{StaticResource AccentButtonStyle}" Padding="11,5" Margin="0,0,6,0" FontSize="12"/>
-                            <Button Content="Cancel (Esc)" Click="CancelCrop_Click" Padding="10,5" FontSize="12"/>
-                        </StackPanel>
-                    </Border>
+                        <ScrollViewer x:Name="ToolsScrollViewer"
+                                      Grid.Column="0"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      VerticalScrollBarVisibility="Auto">
+                            <StackPanel x:Name="ToolsPanel"
+                                        Orientation="Vertical"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Top">
+                                <ToggleButton x:Name="ToolSelect" Click="ToolButton_Click" Tag="Select" Style="{StaticResource ToolRailButtonStyle}" ToolTip="Select (V)" AutomationProperties.Name="Select" Margin="0,0,0,5">
+                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <Viewbox Width="20" Height="20" Margin="0,0,0,3"><Canvas Width="20" Height="20"><Path Data="{StaticResource IconSelect}" Style="{StaticResource ToolRailIconPathStyle}"/></Canvas></Viewbox>
+                                        <TextBlock Text="Select" HorizontalAlignment="Center"/>
+                                    </StackPanel>
+                                </ToggleButton>
 
-                    <!-- Image Editor Surface -->
-                    <ScrollViewer x:Name="ImageScrollViewer"
-                                  Visibility="Collapsed"
-                                  Focusable="False"
-                                  PreviewMouseWheel="ImageScrollViewer_PreviewMouseWheel"
-                                  HorizontalScrollBarVisibility="Auto"
-                                  VerticalScrollBarVisibility="Auto"
-                                  Background="{DynamicResource StageBrush}">
-                        <ScrollViewer.ContextMenu>
-                            <ContextMenu>
-                                <MenuItem Header="Copy Image (Ctrl+C)" Click="CopyImage_Click"/>
-                                <MenuItem Header="Save Changes (Ctrl+S)" Click="SaveImage_Click"/>
-                                <MenuItem Header="Save Copy As..." Click="SaveAs_Click"/>
-                                <Separator/>
-                                <MenuItem x:Name="ContextDeleteAnnotationItem" Header="Delete Selected Annotation (Del)" Click="DeleteSelectedAnnotation_Click"/>
-                                <Separator/>
-                                <MenuItem Header="Open in File Explorer" Click="OpenInExplorer_Click"/>
-                                <MenuItem Header="Delete Capture" Click="DeleteCurrent_Click"/>
-                            </ContextMenu>
-                        </ScrollViewer.ContextMenu>
+                                <ToggleButton x:Name="ToolCrop" Click="ToolCrop_Click" Style="{StaticResource ToolRailButtonStyle}" ToolTip="Crop (C)" AutomationProperties.Name="Crop" Margin="0,0,0,15">
+                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <Viewbox Width="20" Height="20" Margin="0,0,0,3"><Canvas Width="20" Height="20"><Path Data="{StaticResource IconCrop}" Style="{StaticResource ToolRailIconPathStyle}"/></Canvas></Viewbox>
+                                        <TextBlock Text="Crop" HorizontalAlignment="Center"/>
+                                    </StackPanel>
+                                </ToggleButton>
 
-                        <Grid HorizontalAlignment="Center" VerticalAlignment="Center" Margin="20">
-                            <Grid x:Name="AnnotationSurface">
-                                <Grid.LayoutTransform>
-                                    <ScaleTransform x:Name="CanvasZoomTransform" ScaleX="1" ScaleY="1"/>
-                                </Grid.LayoutTransform>
-                                <Image x:Name="BaseImage" Stretch="Fill" HorizontalAlignment="Left" VerticalAlignment="Top"/>
-                                <Canvas x:Name="AnnotationCanvas"
-                                        Background="Transparent"
-                                        MouseLeftButtonDown="AnnotationCanvas_MouseLeftButtonDown"
-                                        MouseMove="AnnotationCanvas_MouseMove"
-                                        MouseLeftButtonUp="AnnotationCanvas_MouseLeftButtonUp"
-                                        MouseRightButtonDown="AnnotationCanvas_MouseRightButtonDown"/>
-                                <Canvas x:Name="CropOverlayCanvas"
-                                        Visibility="Collapsed"
-                                        ClipToBounds="False"
-                                        Background="Transparent"
-                                        MouseLeftButtonDown="CropOverlayCanvas_MouseLeftButtonDown"
-                                        MouseMove="CropOverlayCanvas_MouseMove"
-                                        MouseLeftButtonUp="CropOverlayCanvas_MouseLeftButtonUp"/>
-                            </Grid>
-                        </Grid>
-                    </ScrollViewer>
+                                <ToggleButton x:Name="ToolArrow" Click="ToolButton_Click" Tag="Arrow" Style="{StaticResource ToolRailButtonStyle}" ToolTip="Arrow (A)" AutomationProperties.Name="Arrow" Margin="0,0,0,5">
+                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <Viewbox Width="20" Height="20" Margin="0,0,0,3"><Canvas Width="20" Height="20"><Path Data="{StaticResource IconArrow}" Style="{StaticResource ToolRailIconPathStyle}"/></Canvas></Viewbox>
+                                        <TextBlock Text="Arrow" HorizontalAlignment="Center"/>
+                                    </StackPanel>
+                                </ToggleButton>
 
-                    <!-- Video Viewer Stage -->
-                    <Grid x:Name="VideoPlayerPanel" Visibility="Collapsed" Background="{DynamicResource StageBrush}">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="*"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
+                                <ToggleButton x:Name="ToolRectangle" Click="ToolButton_Click" Tag="Rectangle" Style="{StaticResource ToolRailButtonStyle}" ToolTip="Box (B)" AutomationProperties.Name="Box" Margin="0,0,0,5">
+                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <Viewbox Width="20" Height="20" Margin="0,0,0,3"><Canvas Width="20" Height="20"><Path Data="{StaticResource IconBox}" Style="{StaticResource ToolRailIconPathStyle}"/></Canvas></Viewbox>
+                                        <TextBlock Text="Box" HorizontalAlignment="Center"/>
+                                    </StackPanel>
+                                </ToggleButton>
 
-                        <MediaElement x:Name="VideoPlayerElement"
-                                      LoadedBehavior="Manual"
-                                      UnloadedBehavior="Stop"
-                                      Stretch="Uniform"
-                                      MediaOpened="VideoPlayer_MediaOpened"
-                                      MediaEnded="VideoPlayer_MediaEnded">
-                            <MediaElement.ContextMenu>
-                                <ContextMenu>
-                                    <MenuItem Header="Open in File Explorer" Click="OpenInExplorer_Click"/>
-                                    <MenuItem Header="Delete Video" Click="DeleteCurrent_Click"/>
-                                </ContextMenu>
-                            </MediaElement.ContextMenu>
-                        </MediaElement>
+                                <ToggleButton x:Name="ToolEllipse" Click="ToolButton_Click" Tag="Ellipse" Style="{StaticResource ToolRailButtonStyle}" ToolTip="Circle (O)" AutomationProperties.Name="Circle" Margin="0,0,0,5">
+                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <Viewbox Width="20" Height="20" Margin="0,0,0,3"><Canvas Width="20" Height="20"><Path Data="{StaticResource IconCircle}" Style="{StaticResource ToolRailIconPathStyle}"/></Canvas></Viewbox>
+                                        <TextBlock Text="Circle" HorizontalAlignment="Center"/>
+                                    </StackPanel>
+                                </ToggleButton>
 
-                        <Border Grid.Row="1" Background="{DynamicResource BarBrush}" Padding="12,8" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Orientation="Horizontal">
-                                    <Button x:Name="VideoPlayPauseBtn" Content="Play" Click="VideoPlayPause_Click" Style="{StaticResource AccentButtonStyle}" Padding="12,5" Margin="0,0,6,0"/>
-                                    <Button Content="Stop" Click="VideoStop_Click" Padding="10,5" Margin="0,0,10,0"/>
-                                </StackPanel>
+                                <ToggleButton x:Name="ToolLine" Click="ToolButton_Click" Tag="Line" Style="{StaticResource ToolRailButtonStyle}" ToolTip="Line (L)" AutomationProperties.Name="Line" Margin="0,0,0,5">
+                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <Viewbox Width="20" Height="20" Margin="0,0,0,3"><Canvas Width="20" Height="20"><Path Data="{StaticResource IconLine}" Style="{StaticResource ToolRailIconPathStyle}"/></Canvas></Viewbox>
+                                        <TextBlock Text="Line" HorizontalAlignment="Center"/>
+                                    </StackPanel>
+                                </ToggleButton>
 
-                                <Slider x:Name="VideoSeekSlider" Grid.Column="1" VerticalAlignment="Center" Margin="8,0"
-                                        PreviewMouseLeftButtonDown="VideoSeek_DragStart"
-                                        PreviewMouseLeftButtonUp="VideoSeek_DragEnd"/>
+                                <ToggleButton x:Name="ToolPen" Click="ToolButton_Click" Tag="Pen" Style="{StaticResource ToolRailButtonStyle}" ToolTip="Pen (P)" AutomationProperties.Name="Pen" Margin="0,0,0,5">
+                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <Viewbox Width="20" Height="20" Margin="0,0,0,3"><Canvas Width="20" Height="20"><Path Data="{StaticResource IconPen}" Style="{StaticResource ToolRailIconPathStyle}"/></Canvas></Viewbox>
+                                        <TextBlock Text="Pen" HorizontalAlignment="Center"/>
+                                    </StackPanel>
+                                </ToggleButton>
 
-                                <TextBlock x:Name="VideoTimeText" Grid.Column="2" Text="00:00 / 00:00" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" Margin="8,0,0,0"/>
-                            </Grid>
-                        </Border>
+                                <ToggleButton x:Name="ToolHighlighter" Click="ToolButton_Click" Tag="Highlighter" Style="{StaticResource ToolRailButtonStyle}" ToolTip="Highlight (H)" AutomationProperties.Name="Highlight" Margin="0,0,0,5">
+                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <Viewbox Width="20" Height="20" Margin="0,0,0,3"><Canvas Width="20" Height="20"><Path Data="{StaticResource IconHighlight}" Style="{StaticResource ToolRailIconPathStyle}"/></Canvas></Viewbox>
+                                        <TextBlock Text="Highlight" HorizontalAlignment="Center"/>
+                                    </StackPanel>
+                                </ToggleButton>
+
+                                <ToggleButton x:Name="ToolText" Click="ToolButton_Click" Tag="Text" Style="{StaticResource ToolRailButtonStyle}" ToolTip="Text (T)" AutomationProperties.Name="Text" Margin="0,0,0,15">
+                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <Viewbox Width="20" Height="20" Margin="0,0,0,3"><Canvas Width="20" Height="20"><Path Data="{StaticResource IconText}" Style="{StaticResource ToolRailIconPathStyle}"/></Canvas></Viewbox>
+                                        <TextBlock Text="Text" HorizontalAlignment="Center"/>
+                                    </StackPanel>
+                                </ToggleButton>
+
+                                <ToggleButton x:Name="ToolBlur" Click="ToolButton_Click" Tag="Blur" Style="{StaticResource ToolRailButtonStyle}" ToolTip="Hide (X)" AutomationProperties.Name="Hide" Margin="0">
+                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <Viewbox Width="20" Height="20" Margin="0,0,0,3"><Canvas Width="20" Height="20"><Path Data="{StaticResource IconHide}" Style="{StaticResource ToolRailIconPathStyle}"/></Canvas></Viewbox>
+                                        <TextBlock Text="Hide" HorizontalAlignment="Center"/>
+                                    </StackPanel>
+                                </ToggleButton>
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- Slot where ZoomBar moves when Tools are on top -->
+                        <Grid x:Name="TopToolsZoomSlot" Grid.Column="1" VerticalAlignment="Center" Visibility="Collapsed"/>
                     </Grid>
-                </Grid>
-            </Border>
+                </Border>
 
-            <!-- Carousel Panel (re-parented dynamically between Row 1 Col 0 and Row 0 Col 1) -->
-            <Border x:Name="CarouselContainer"
-                    Grid.Row="1" Grid.Column="0"
-                    Background="{DynamicResource BarBrush}"
-                    BorderBrush="{DynamicResource LineBrush}"
-                    BorderThickness="0,1,0,0"
-                    Padding="10,6">
-                <Grid>
+                <!-- Main Column (Options Row + Stage — never detached when re-docking!) -->
+                <Grid x:Name="MainColumnGrid" Grid.Row="1" Grid.Column="1">
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="46"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
 
-                    <WrapPanel Margin="0,0,0,6">
-                        <TextBlock Text="Recent Captures" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" Margin="0,2,12,2"/>
-                        <Button x:Name="ToggleCarouselDockBtn" Content="Dock Side" Click="ToggleCarouselDock_Click" Padding="8,3" Margin="0,2,6,2" FontSize="11.5"/>
-                        <Button Click="OpenScreenshotsFolder_Click" Padding="9,3" Margin="0,2,6,2" FontSize="11.5">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Viewbox Width="13" Height="13" Margin="0,0,5,0"><Canvas Width="20" Height="20"><Path Data="{StaticResource IconFolder}" Style="{StaticResource IconPathStyle}"/></Canvas></Viewbox>
-                                <TextBlock Text="Open Folder" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </Button>
-                        <Button Content="In-App Library" Click="OpenLibrary_Click" Padding="9,3" Margin="0,2,0,2" FontSize="11.5"/>
-                    </WrapPanel>
+                    <!-- Context-Sensitive Options Row (46 high) -->
+                    <Border x:Name="OptionsRowBorder"
+                            Grid.Row="0"
+                            Background="{DynamicResource BarBrush}"
+                            BorderBrush="{DynamicResource LineBrush}"
+                            BorderThickness="0,0,0,1"
+                            Padding="16,0,10,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
 
+                            <!-- Left: Context-sensitive options for current tool or selected mark -->
+                            <StackPanel x:Name="OptionsLeftPanel"
+                                        Grid.Column="0"
+                                        Orientation="Horizontal"
+                                        VerticalAlignment="Center">
+                                <!-- Colour Swatches + Custom -->
+                                <StackPanel x:Name="ColorOptionsGroup" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
+                                    <ToggleButton x:Name="SwatchRed" Background="#FFFF3B30" Tag="#FFFF3B30" Click="ColorSwatch_Click" Style="{StaticResource ColorSwatchButtonStyle}" ToolTip="Red" AutomationProperties.Name="Red" Margin="0,0,4,0"/>
+                                    <ToggleButton x:Name="SwatchOrange" Background="#FFFF9500" Tag="#FFFF9500" Click="ColorSwatch_Click" Style="{StaticResource ColorSwatchButtonStyle}" ToolTip="Orange" AutomationProperties.Name="Orange" Margin="0,0,4,0"/>
+                                    <ToggleButton x:Name="SwatchYellow" Background="#FFFFCC00" Tag="#FFFFCC00" Click="ColorSwatch_Click" Style="{StaticResource ColorSwatchButtonStyle}" ToolTip="Yellow" AutomationProperties.Name="Yellow" Margin="0,0,4,0"/>
+                                    <ToggleButton x:Name="SwatchGreen" Background="#FF34C759" Tag="#FF34C759" Click="ColorSwatch_Click" Style="{StaticResource ColorSwatchButtonStyle}" ToolTip="Green" AutomationProperties.Name="Green" Margin="0,0,4,0"/>
+                                    <ToggleButton x:Name="SwatchBlue" Background="#FF0A84FF" Tag="#FF0A84FF" Click="ColorSwatch_Click" Style="{StaticResource ColorSwatchButtonStyle}" ToolTip="Blue" AutomationProperties.Name="Blue" Margin="0,0,4,0"/>
+                                    <ToggleButton x:Name="SwatchWhite" Background="#FFFFFFFF" Tag="#FFFFFFFF" Click="ColorSwatch_Click" Style="{StaticResource ColorSwatchButtonStyle}" ToolTip="White" AutomationProperties.Name="White" Margin="0,0,4,0"/>
+                                    <ToggleButton x:Name="SwatchBlack" Background="#FF000000" Tag="#FF000000" Click="ColorSwatch_Click" Style="{StaticResource ColorSwatchButtonStyle}" ToolTip="Black" AutomationProperties.Name="Black" Margin="0,0,6,0"/>
+                                    <Button x:Name="CustomColorBtn" Content="Custom" Click="CustomColorBtn_Click" Style="{StaticResource GhostButtonStyle}" Padding="8,0"/>
+                                </StackPanel>
+
+                                <!-- Thickness Slider + Sample -->
+                                <StackPanel x:Name="ThicknessOptionsGroup" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
+                                    <TextBlock x:Name="ThicknessLabel" Text="Thickness" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                    <Slider x:Name="StrokeSlider"
+                                            Minimum="1" Maximum="18" Width="120"
+                                            VerticalAlignment="Center"
+                                            AutomationProperties.Name="Thickness"
+                                            ValueChanged="StrokeSlider_ValueChanged"
+                                            PreviewMouseLeftButtonDown="StyleSlider_PreviewMouseLeftButtonDown"
+                                            PreviewMouseLeftButtonUp="StyleSlider_PreviewMouseLeftButtonUp"
+                                            LostMouseCapture="StyleSlider_LostMouseCapture"/>
+                                    <Grid x:Name="ThicknessSampleHost" Width="34" Height="20" Margin="10,0,0,0" VerticalAlignment="Center">
+                                        <Border x:Name="ThicknessSampleBar" Width="34" Height="3" CornerRadius="9" Background="#FFFF3B30" VerticalAlignment="Center"/>
+                                    </Grid>
+                                </StackPanel>
+
+                                <!-- Text Size Slider + Readout -->
+                                <StackPanel x:Name="TextSizeOptionsGroup" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed" Margin="0,0,14,0">
+                                    <TextBlock x:Name="TextSizeLabel" Text="Text size" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                    <Slider x:Name="FontSizeSlider"
+                                            Minimum="10" Maximum="48" Width="120"
+                                            VerticalAlignment="Center"
+                                            AutomationProperties.Name="Text size"
+                                            ValueChanged="FontSizeSlider_ValueChanged"
+                                            PreviewMouseLeftButtonDown="StyleSlider_PreviewMouseLeftButtonDown"
+                                            PreviewMouseLeftButtonUp="StyleSlider_PreviewMouseLeftButtonUp"
+                                            LostMouseCapture="StyleSlider_LostMouseCapture"/>
+                                    <TextBlock x:Name="FontSizeValueText" Text="18" Width="26" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                </StackPanel>
+
+                                <!-- Box / Circle Outline vs Filled -->
+                                <StackPanel x:Name="FillOptionsGroup" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed" Margin="0,0,14,0">
+                                    <ToggleButton x:Name="FillOutlineBtn" Content="Outline" Click="FillOutline_Click" Style="{StaticResource SegmentedOptionStyle}" Margin="0,0,2,0"/>
+                                    <ToggleButton x:Name="FillFilledBtn" Content="Filled" Click="FillFilled_Click" Style="{StaticResource SegmentedOptionStyle}"/>
+                                </StackPanel>
+
+                                <!-- Hide (Blur / Redact + Strength + Hint) -->
+                                <StackPanel x:Name="HideOptionsPanel" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed" Margin="0,0,14,0">
+                                    <ToggleButton x:Name="HideModeBlurBtn" Content="Blur" Click="HideModeBlur_Click" Style="{StaticResource SegmentedOptionStyle}" Margin="0,0,2,0"/>
+                                    <ToggleButton x:Name="HideModeRedactBtn" Content="Redact" Click="HideModeRedact_Click" Style="{StaticResource SegmentedOptionStyle}" Margin="0,0,14,0"/>
+                                    <StackPanel x:Name="BlurStrengthPanel" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
+                                        <TextBlock x:Name="BlurStrengthLabel" Text="Strength" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                        <Slider x:Name="BlurStrengthSlider"
+                                                Minimum="1" Maximum="10" SmallChange="1" LargeChange="1"
+                                                IsSnapToTickEnabled="True" TickFrequency="1"
+                                                Width="120" VerticalAlignment="Center"
+                                                AutomationProperties.Name="Strength"
+                                                ValueChanged="BlurStrengthSlider_ValueChanged"
+                                                PreviewMouseLeftButtonDown="StyleSlider_PreviewMouseLeftButtonDown"
+                                                PreviewMouseLeftButtonUp="StyleSlider_PreviewMouseLeftButtonUp"
+                                                LostMouseCapture="StyleSlider_LostMouseCapture"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="HideHintText"
+                                               Text="For passwords and numbers, use Redact."
+                                               Foreground="{DynamicResource MutedBrush}"
+                                               VerticalAlignment="Center"/>
+                                </StackPanel>
+
+                                <!-- Crop Options (replaces old floating crop bar) -->
+                                <StackPanel x:Name="CropOptionsGroup" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
+                                    <TextBlock x:Name="CropDimensionsText" Text="0 × 0" MinWidth="88" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <Button Content="Crop" Click="ApplyCrop_Click" Style="{StaticResource PrimaryAccentButtonStyle}" Margin="0,0,6,0"/>
+                                    <Button Content="Cancel" Click="CancelCrop_Click" Style="{StaticResource GhostButtonStyle}"/>
+                                </StackPanel>
+
+                                <!-- Contextual Hint (Select nothing / Video open) -->
+                                <TextBlock x:Name="OptionsHintText"
+                                           Text=""
+                                           Foreground="{DynamicResource MutedBrush}"
+                                           VerticalAlignment="Center"
+                                           Visibility="Collapsed"/>
+
+                                <!-- Delete mark (shown when a mark is selected) -->
+                                <Button x:Name="DeleteSelectedBtn"
+                                        Content="Delete mark"
+                                        Click="DeleteSelectedAnnotation_Click"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Visibility="Collapsed"
+                                        ToolTip="Delete selected mark (Del)"/>
+                            </StackPanel>
+
+                            <!-- Right: Undo, Redo, Clear, Move tools -->
+                            <StackPanel x:Name="OptionsRightActions"
+                                        Grid.Column="1"
+                                        Orientation="Horizontal"
+                                        VerticalAlignment="Center">
+                                <Button x:Name="UndoBtn"
+                                        Click="Undo_Click"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Padding="8,0"
+                                        Margin="0,0,2,0"
+                                        IsEnabled="False"
+                                        ToolTip="Undo (Ctrl+Z)"
+                                        AutomationProperties.Name="Undo">
+                                    <Viewbox Width="18" Height="18">
+                                        <Canvas Width="20" Height="20">
+                                            <Path Data="{StaticResource IconUndo}" Style="{StaticResource IconPathStyle}"/>
+                                        </Canvas>
+                                    </Viewbox>
+                                </Button>
+
+                                <Button x:Name="RedoBtn"
+                                        Click="Redo_Click"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Padding="8,0"
+                                        Margin="0,0,2,0"
+                                        IsEnabled="False"
+                                        ToolTip="Redo (Ctrl+Y)"
+                                        AutomationProperties.Name="Redo">
+                                    <Viewbox Width="18" Height="18">
+                                        <Canvas Width="20" Height="20">
+                                            <Path Data="{StaticResource IconRedo}" Style="{StaticResource IconPathStyle}"/>
+                                        </Canvas>
+                                    </Viewbox>
+                                </Button>
+
+                                <Button x:Name="ClearBtn"
+                                        Content="Clear"
+                                        Click="ClearAnnotations_Click"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        IsEnabled="False"
+                                        Margin="0,0,2,0"/>
+
+                                <Button x:Name="MoveToolsBtn"
+                                        Click="ToggleToolsDock_Click"
+                                        Style="{StaticResource GhostButtonStyle}"
+                                        Padding="7,0"
+                                        ToolTip="Move tools to the top"
+                                        AutomationProperties.Name="Move tools to the top">
+                                    <Viewbox Width="18" Height="18">
+                                        <Canvas Width="20" Height="20">
+                                            <Path x:Name="MoveToolsIconPath" Data="{StaticResource IconToolsToTop}" Style="{StaticResource IconPathStyle}"/>
+                                        </Canvas>
+                                    </Viewbox>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Main Viewer Stage -->
+                    <Border Grid.Row="1" Background="{DynamicResource StageBrush}">
+                        <Grid>
+                            <!-- Empty State -->
+                            <StackPanel x:Name="EmptyStatePanel" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                <ContentControl Template="{StaticResource SnipSlateMark}" Width="72" Height="72" HorizontalAlignment="Center" Margin="0,0,0,14" Opacity="0.9"/>
+                                <TextBlock Text="SnipSlate" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" HorizontalAlignment="Center"/>
+                                <TextBlock x:Name="EmptyStateHintText" Text="Press Ctrl+Q for a photo or Ctrl+Shift+Q for a video." Foreground="{DynamicResource MutedBrush}" FontSize="13" Margin="0,8,0,0" HorizontalAlignment="Center"/>
+                            </StackPanel>
+
+                            <!-- Save Error Banner (never fail silently when saving fails) -->
+                            <Border x:Name="SaveErrorBanner"
+                                    Visibility="Collapsed"
+                                    VerticalAlignment="Top"
+                                    HorizontalAlignment="Center"
+                                    Margin="16,12,16,0"
+                                    Padding="12,8"
+                                    Background="{DynamicResource BarBrush}"
+                                    BorderBrush="{DynamicResource RecordBrush}"
+                                    BorderThickness="1.5"
+                                    CornerRadius="8"
+                                    Panel.ZIndex="20">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock x:Name="SaveErrorText" Foreground="{DynamicResource TextBrush}" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="620" Margin="0,0,12,0"/>
+                                    <Button Content="Dismiss" Click="DismissSaveError_Click" Style="{StaticResource GhostButtonStyle}" Height="28" Padding="8,0" FontSize="12"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Image Editor Surface (Bottom margin switches between 52 when floating zoom and 0 when top zoom) -->
+                            <ScrollViewer x:Name="ImageScrollViewer"
+                                          Visibility="Collapsed"
+                                          Focusable="False"
+                                          Margin="0,0,0,52"
+                                          SizeChanged="ImageScrollViewer_SizeChanged"
+                                          PreviewMouseWheel="ImageScrollViewer_PreviewMouseWheel"
+                                          HorizontalScrollBarVisibility="Auto"
+                                          VerticalScrollBarVisibility="Auto"
+                                          Background="{DynamicResource StageBrush}">
+                                <ScrollViewer.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Header="Copy image (Ctrl+C)" Click="CopyPrimary_Click"/>
+                                        <MenuItem Header="Save changes (Ctrl+S)" Click="SaveImage_Click"/>
+                                        <MenuItem Header="Save a copy..." Click="SaveAs_Click"/>
+                                        <Separator/>
+                                        <MenuItem x:Name="ContextDeleteAnnotationItem" Header="Delete selected mark (Del)" Click="DeleteSelectedAnnotation_Click"/>
+                                        <Separator/>
+                                        <MenuItem Header="Show in File Explorer" Click="OpenInExplorer_Click"/>
+                                        <MenuItem Header="Delete capture" Click="DeleteCurrent_Click"/>
+                                    </ContextMenu>
+                                </ScrollViewer.ContextMenu>
+
+                                <Grid HorizontalAlignment="Center" VerticalAlignment="Center" Margin="20">
+                                    <Grid x:Name="AnnotationSurface">
+                                        <Grid.LayoutTransform>
+                                            <ScaleTransform x:Name="CanvasZoomTransform" ScaleX="1" ScaleY="1"/>
+                                        </Grid.LayoutTransform>
+                                        <Image x:Name="BaseImage" Stretch="Fill" HorizontalAlignment="Left" VerticalAlignment="Top"/>
+                                        <Canvas x:Name="AnnotationCanvas"
+                                                Background="Transparent"
+                                                MouseLeftButtonDown="AnnotationCanvas_MouseLeftButtonDown"
+                                                MouseMove="AnnotationCanvas_MouseMove"
+                                                MouseLeftButtonUp="AnnotationCanvas_MouseLeftButtonUp"
+                                                MouseRightButtonDown="AnnotationCanvas_MouseRightButtonDown"/>
+                                        <Canvas x:Name="CropOverlayCanvas"
+                                                Visibility="Collapsed"
+                                                ClipToBounds="False"
+                                                Background="Transparent"
+                                                MouseLeftButtonDown="CropOverlayCanvas_MouseLeftButtonDown"
+                                                MouseMove="CropOverlayCanvas_MouseMove"
+                                                MouseLeftButtonUp="CropOverlayCanvas_MouseLeftButtonUp"/>
+                                    </Grid>
+                                </Grid>
+                            </ScrollViewer>
+
+                            <!-- Video Viewer Stage -->
+                            <Grid x:Name="VideoPlayerPanel" Visibility="Collapsed" Background="{DynamicResource StageBrush}">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="*"/>
+                                    <RowDefinition Height="56"/>
+                                </Grid.RowDefinitions>
+
+                                <Border Grid.Row="0" Padding="24">
+                                    <MediaElement x:Name="VideoPlayerElement"
+                                                  LoadedBehavior="Manual"
+                                                  UnloadedBehavior="Stop"
+                                                  Stretch="Uniform"
+                                                  MediaOpened="VideoPlayer_MediaOpened"
+                                                  MediaEnded="VideoPlayer_MediaEnded">
+                                        <MediaElement.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem Header="Copy video" Click="CopyPrimary_Click"/>
+                                                <MenuItem Header="Save a copy..." Click="SaveAs_Click"/>
+                                                <MenuItem Header="Show in File Explorer" Click="OpenInExplorer_Click"/>
+                                                <MenuItem Header="Delete video" Click="DeleteCurrent_Click"/>
+                                            </ContextMenu>
+                                        </MediaElement.ContextMenu>
+                                    </MediaElement>
+                                </Border>
+
+                                <Border Grid.Row="1" Background="{DynamicResource BarBrush}" Padding="16,0" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0">
+                                    <Grid VerticalAlignment="Center">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <Button x:Name="VideoPlayPauseBtn"
+                                                Content="Play"
+                                                Width="76"
+                                                Click="VideoPlayPause_Click"
+                                                Style="{StaticResource PrimaryAccentButtonStyle}"
+                                                Margin="0,0,14,0"/>
+
+                                        <Slider x:Name="VideoSeekSlider"
+                                                Grid.Column="1"
+                                                VerticalAlignment="Center"
+                                                AutomationProperties.Name="Video position"
+                                                PreviewMouseLeftButtonDown="VideoSeek_DragStart"
+                                                PreviewMouseLeftButtonUp="VideoSeek_DragEnd"/>
+
+                                        <TextBlock x:Name="VideoTimeText"
+                                                   Grid.Column="2"
+                                                   Text="0:00 / 0:00"
+                                                   Foreground="{DynamicResource TextBrush}"
+                                                   FontSize="13"
+                                                   VerticalAlignment="Center"
+                                                   Margin="14,0,0,0"/>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+
+                            <!-- Floating Zoom Host (bottom-left of image area when tools are on left) -->
+                            <Grid x:Name="FloatingZoomHost"
+                                  HorizontalAlignment="Left"
+                                  VerticalAlignment="Bottom"
+                                  Margin="16,0,0,12"
+                                  Panel.ZIndex="10">
+                                <Border x:Name="ZoomBar"
+                                        Visibility="Collapsed"
+                                        Background="{DynamicResource BarBrush}"
+                                        BorderBrush="{DynamicResource LineBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="8"
+                                        Padding="3">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Content="−" Click="ZoomOut_Click" Style="{StaticResource ZoomButtonStyle}" ToolTip="Zoom out" AutomationProperties.Name="Zoom out"/>
+                                        <Button x:Name="ZoomPercentBtn" Content="100%" Click="ZoomReset_Click" Style="{StaticResource ZoomButtonStyle}" MinWidth="48" ToolTip="Actual size (100%)" AutomationProperties.Name="Actual size"/>
+                                        <Button Content="+" Click="ZoomIn_Click" Style="{StaticResource ZoomButtonStyle}" ToolTip="Zoom in" AutomationProperties.Name="Zoom in"/>
+                                        <Button Content="Fit" Click="ZoomFit_Click" Style="{StaticResource ZoomButtonStyle}" Padding="8,0" ToolTip="Fit to window"/>
+                                        <TextBlock x:Name="ZoomDimsText"
+                                                   Text=""
+                                                   Foreground="{DynamicResource MutedBrush}"
+                                                   FontSize="13"
+                                                   VerticalAlignment="Center"
+                                                   Margin="6,0,10,0"/>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <!-- Brief Non-Blocking Toast Feedback -->
+                            <Border x:Name="ToastBanner"
+                                    Visibility="Collapsed"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Bottom"
+                                    Margin="0,0,0,14"
+                                    Padding="16,9"
+                                    CornerRadius="8"
+                                    Background="{DynamicResource TextBrush}"
+                                    IsHitTestVisible="False"
+                                    Panel.ZIndex="15">
+                                <TextBlock x:Name="ToastText"
+                                           Text=""
+                                           Foreground="{DynamicResource BarBrush}"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"/>
+                            </Border>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Grid>
+
+            <!-- Captures Panel (docks Right 196 wide or Bottom 148 high) -->
+            <Border x:Name="CapturesContainer"
+                    Grid.Row="0" Grid.Column="1"
+                    Background="{DynamicResource BarBrush}"
+                    BorderBrush="{DynamicResource LineBrush}"
+                    BorderThickness="1,0,0,0">
+                <Grid x:Name="CapturesInnerGrid">
+                    <Grid.RowDefinitions>
+                        <RowDefinition x:Name="CapturesHeaderRow" Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition x:Name="CapturesHeaderCol" Width="*"/>
+                        <ColumnDefinition x:Name="CapturesListCol" Width="0"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Captures Header -->
+                    <Grid x:Name="CapturesHeaderPanel"
+                          Grid.Row="0" Grid.Column="0"
+                          MinHeight="46"
+                          Margin="16,0,6,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock x:Name="CapturesHeadingText"
+                                   Grid.Row="0" Grid.Column="0"
+                                   Text="Captures"
+                                   FontSize="13"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextBrush}"
+                                   VerticalAlignment="Center"/>
+
+                        <StackPanel x:Name="CapturesHeaderActions"
+                                    Grid.Row="0" Grid.Column="1"
+                                    Orientation="Horizontal"
+                                    VerticalAlignment="Center">
+                            <Button x:Name="ToggleCarouselDockBtn"
+                                    Click="ToggleCarouselDock_Click"
+                                    Style="{StaticResource GhostButtonStyle}"
+                                    Padding="7,0"
+                                    ToolTip="Move captures to the bottom"
+                                    AutomationProperties.Name="Move captures to the bottom">
+                                <Viewbox Width="18" Height="18">
+                                    <Canvas Width="20" Height="20">
+                                        <Path x:Name="MoveCapturesIconPath" Data="{StaticResource IconCapturesToBottom}" Style="{StaticResource IconPathStyle}"/>
+                                    </Canvas>
+                                </Viewbox>
+                            </Button>
+                            <Button x:Name="OpenLibraryBtn"
+                                    Content="Library"
+                                    Click="OpenLibrary_Click"
+                                    Style="{StaticResource GhostButtonStyle}"
+                                    Padding="9,0"
+                                    ToolTip="Open the library"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Day-Grouped Captures List -->
                     <ScrollViewer x:Name="CarouselScrollViewer"
-                                  Grid.Row="1"
-                                  HorizontalScrollBarVisibility="Auto"
-                                  VerticalScrollBarVisibility="Disabled">
-                        <ItemsControl x:Name="CarouselItemsControl">
+                                  Grid.Row="1" Grid.Column="0"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollBarVisibility="Auto">
+                        <ItemsControl x:Name="CarouselItemsControl" Margin="16,6,16,16">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
                                     <StackPanel Orientation="{Binding CarouselOrientation, RelativeSource={RelativeSource AncestorType=Window}}"/>
@@ -406,54 +748,101 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Width="138" Height="104" Margin="0,0,8,4"
-                                            CornerRadius="8"
-                                            Cursor="Hand"
-                                            MouseLeftButtonUp="CarouselItem_Click"
-                                            Tag="{Binding FilePath}">
-                                        <Border.Style>
-                                            <Style TargetType="Border">
-                                                <Setter Property="Background" Value="{DynamicResource RaisedBrush}"/>
-                                                <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
-                                                <Setter Property="BorderThickness" Value="1"/>
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
-                                                        <Setter Property="BorderThickness" Value="2"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Border.Style>
-                                        <Border.ContextMenu>
-                                            <ContextMenu>
-                                                <MenuItem Header="Copy" Click="CarouselCopy_Click"/>
-                                                <MenuItem Header="Save As..." Click="CarouselSaveAs_Click"/>
-                                                <Separator/>
-                                                <MenuItem Header="Open in File Explorer" Click="CarouselOpenInExplorer_Click"/>
-                                                <MenuItem Header="Delete" Click="CarouselDelete_Click"/>
-                                            </ContextMenu>
-                                        </Border.ContextMenu>
-                                        <Grid Margin="5">
-                                            <Grid.RowDefinitions>
-                                                <RowDefinition Height="*"/>
-                                                <RowDefinition Height="Auto"/>
-                                            </Grid.RowDefinitions>
-                                            <Border Background="{DynamicResource StageBrush}" CornerRadius="4" ClipToBounds="True">
-                                                <Grid>
-                                                    <Image Source="{Binding Thumbnail}" Stretch="Uniform" Visibility="{Binding ImageVisibility}"/>
-                                                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="{Binding VideoVisibility}">
-                                                        <Viewbox Width="20" Height="20" HorizontalAlignment="Center" Margin="0,0,0,2">
-                                                            <Canvas Width="20" Height="20">
-                                                                <Path Data="{StaticResource IconVideo}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Fill="Transparent"/>
-                                                            </Canvas>
-                                                        </Viewbox>
-                                                        <TextBlock Text="MP4" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center"/>
+                                    <StackPanel Margin="{Binding GroupMargin, RelativeSource={RelativeSource AncestorType=Window}}">
+                                        <TextBlock Text="{Binding Header}"
+                                                   FontSize="12"
+                                                   Foreground="{DynamicResource MutedBrush}"
+                                                   Margin="0,0,0,8"/>
+                                        <ItemsControl ItemsSource="{Binding Items}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <StackPanel Orientation="{Binding CarouselOrientation, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Margin="{Binding CardMargin, RelativeSource={RelativeSource AncestorType=Window}}">
+                                                        <Grid Width="{Binding ThumbnailWidth, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                              Height="{Binding ThumbnailHeight, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                              Cursor="Hand"
+                                                              ToolTip="{Binding FileName}"
+                                                              Tag="{Binding FilePath}"
+                                                              MouseLeftButtonUp="CarouselItem_Click"
+                                                              ClipToBounds="False">
+                                                            <Grid.ContextMenu>
+                                                                <ContextMenu>
+                                                                    <MenuItem Header="Copy" Click="CarouselCopy_Click"/>
+                                                                    <MenuItem Header="Save a copy..." Click="CarouselSaveAs_Click"/>
+                                                                    <Separator/>
+                                                                    <MenuItem Header="Show in File Explorer" Click="CarouselOpenInExplorer_Click"/>
+                                                                    <MenuItem Header="Delete" Click="CarouselDelete_Click"/>
+                                                                </ContextMenu>
+                                                            </Grid.ContextMenu>
+
+                                                            <!-- Thumbnail container -->
+                                                            <Border Background="{DynamicResource RaisedBrush}" ClipToBounds="True">
+                                                                <Grid>
+                                                                    <Image Source="{Binding Thumbnail}"
+                                                                           Stretch="UniformToFill"
+                                                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                                                           Visibility="{Binding ThumbnailVisibility}"/>
+
+                                                                    <!-- Fallback video icon when no shell thumbnail is available -->
+                                                                    <Viewbox Width="24" Height="24"
+                                                                             HorizontalAlignment="Center"
+                                                                             VerticalAlignment="Center"
+                                                                             Visibility="{Binding VideoFallbackVisibility}">
+                                                                        <Canvas Width="20" Height="20">
+                                                                            <Path Data="{StaticResource IconVideo}"
+                                                                                  Stroke="{DynamicResource MutedBrush}"
+                                                                                  StrokeThickness="1.6"
+                                                                                  StrokeStartLineCap="Round"
+                                                                                  StrokeEndLineCap="Round"
+                                                                                  StrokeLineJoin="Round"
+                                                                                  Fill="Transparent"/>
+                                                                        </Canvas>
+                                                                    </Viewbox>
+
+                                                                    <!-- Video duration badge (left out if duration cannot be read) -->
+                                                                    <Border HorizontalAlignment="Left"
+                                                                            VerticalAlignment="Bottom"
+                                                                            Margin="6"
+                                                                            Padding="7,2"
+                                                                            CornerRadius="4"
+                                                                            Background="#FF0A0D14"
+                                                                            Visibility="{Binding DurationBadgeVisibility}">
+                                                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                                            <Path Data="M 0 0 L 8 5 L 0 10 Z"
+                                                                                  Fill="{DynamicResource RecordBrush}"
+                                                                                  Width="8" Height="10"
+                                                                                  Margin="0,0,5,0"
+                                                                                  VerticalAlignment="Center"/>
+                                                                            <TextBlock Text="{Binding DurationText}"
+                                                                                       Foreground="#FFFFFFFF"
+                                                                                       FontSize="12"
+                                                                                       VerticalAlignment="Center"/>
+                                                                        </StackPanel>
+                                                                    </Border>
+                                                                </Grid>
+                                                            </Border>
+
+                                                            <!-- Reusable corner brackets when this capture is selected -->
+                                                            <ContentControl Template="{StaticResource CornerBracketOverlay}"
+                                                                            Margin="-6"
+                                                                            Visibility="{Binding SelectedCornersVisibility}"
+                                                                            IsHitTestVisible="False"/>
+                                                        </Grid>
+
+                                                        <TextBlock Text="{Binding TimeLabel}"
+                                                                   FontSize="12"
+                                                                   Foreground="{DynamicResource TextBrush}"
+                                                                   Margin="0,6,0,0"
+                                                                   ToolTip="{Binding FileName}"/>
                                                     </StackPanel>
-                                                </Grid>
-                                            </Border>
-                                            <TextBlock Grid.Row="1" Text="{Binding FileName}" Foreground="{DynamicResource MutedBrush}" FontSize="10.5" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
-                                        </Grid>
-                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
@@ -461,19 +850,5 @@
                 </Grid>
             </Border>
         </Grid>
-
-        <!-- Row 3: Status Bar -->
-        <Border Grid.Row="3" Background="{DynamicResource BarBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="12,4">
-            <DockPanel>
-                <TextBlock x:Name="StatusText" Text="Ready" Foreground="{DynamicResource MutedBrush}" FontSize="11.5" DockPanel.Dock="Left" VerticalAlignment="Center"/>
-                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right">
-                    <Button Content="Fit" Click="ZoomFit_Click" Padding="7,2" Margin="0,0,4,0" FontSize="11"/>
-                    <Button Content="100%" Click="ZoomReset_Click" Padding="7,2" Margin="0,0,4,0" FontSize="11"/>
-                    <Button Content="-" Click="ZoomOut_Click" Padding="7,2" Margin="0,0,2,0" FontSize="11"/>
-                    <TextBlock x:Name="ZoomLabel" Text="100%" Foreground="{DynamicResource MutedBrush}" FontSize="11.5" VerticalAlignment="Center" Margin="4,0"/>
-                    <Button Content="+" Click="ZoomIn_Click" Padding="7,2" FontSize="11"/>
-                </StackPanel>
-            </DockPanel>
-        </Border>
     </Grid>
 </Window>

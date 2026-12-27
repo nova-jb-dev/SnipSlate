@@ -1,14 +1,19 @@
+using System.ComponentModel;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using SnipSlate.Helpers;
 using SnipSlate.Models;
+using SnipSlate.Native;
 using SnipSlate.Services;
 using Brushes = System.Windows.Media.Brushes;
 using Clipboard = System.Windows.Clipboard;
@@ -16,50 +21,167 @@ using Color = System.Windows.Media.Color;
 using KeyEventArgs = System.Windows.Input.KeyEventArgs;
 using MessageBox = System.Windows.MessageBox;
 using MouseEventArgs = System.Windows.Input.MouseEventArgs;
+using Orientation = System.Windows.Controls.Orientation;
+using Panel = System.Windows.Controls.Panel;
 using Point = System.Windows.Point;
 using Rectangle = System.Windows.Shapes.Rectangle;
 using Size = System.Windows.Size;
+using TextBox = System.Windows.Controls.TextBox;
 
 namespace SnipSlate.Views;
 
-public class CarouselCardViewModel
+public sealed class CarouselCardViewModel : INotifyPropertyChanged
 {
+    private BitmapSource? _thumbnail;
+    private string _durationText = string.Empty;
+    private bool _isSelected;
+
     public required string FilePath { get; init; }
     public required string FileName { get; init; }
+    public required string TimeLabel { get; init; }
     public required MediaKind Kind { get; init; }
-    public BitmapSource? Thumbnail { get; init; }
-    public bool IsSelected { get; init; }
-    public Visibility ImageVisibility => Kind == MediaKind.Image ? Visibility.Visible : Visibility.Collapsed;
-    public Visibility VideoVisibility => Kind == MediaKind.Video ? Visibility.Visible : Visibility.Collapsed;
+    public required DateTime LastWriteTimeUtc { get; init; }
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set
+        {
+            if (_isSelected == value) return;
+            _isSelected = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(SelectedCornersVisibility));
+        }
+    }
+
+    public BitmapSource? Thumbnail
+    {
+        get => _thumbnail;
+        set
+        {
+            if (ReferenceEquals(_thumbnail, value)) return;
+            _thumbnail = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(ThumbnailVisibility));
+            OnPropertyChanged(nameof(VideoFallbackVisibility));
+        }
+    }
+
+    public string DurationText
+    {
+        get => _durationText;
+        set
+        {
+            if (_durationText == value) return;
+            _durationText = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(DurationBadgeVisibility));
+        }
+    }
+
+    public Visibility ThumbnailVisibility => _thumbnail is not null ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility VideoFallbackVisibility => Kind == MediaKind.Video && _thumbnail is null ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility DurationBadgeVisibility => Kind == MediaKind.Video && !string.IsNullOrEmpty(_durationText) ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility SelectedCornersVisibility => IsSelected ? Visibility.Visible : Visibility.Collapsed;
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    private void OnPropertyChanged([CallerMemberName] string? propertyName = null)
+        => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 }
 
-public partial class EditorWindow : Window
+public sealed class CaptureDayGroupViewModel
+{
+    public required string Header { get; init; }
+    public required List<CarouselCardViewModel> Items { get; init; }
+}
+
+public partial class EditorWindow : Window, IDisposable
 {
     public static readonly DependencyProperty CarouselOrientationProperty =
         DependencyProperty.Register(
             nameof(CarouselOrientation),
-            typeof(System.Windows.Controls.Orientation),
+            typeof(Orientation),
             typeof(EditorWindow),
-            new PropertyMetadata(System.Windows.Controls.Orientation.Horizontal));
+            new PropertyMetadata(Orientation.Vertical));
 
-    public System.Windows.Controls.Orientation CarouselOrientation
+    public static readonly DependencyProperty ThumbnailWidthProperty =
+        DependencyProperty.Register(
+            nameof(ThumbnailWidth),
+            typeof(double),
+            typeof(EditorWindow),
+            new PropertyMetadata(148.0));
+
+    public static readonly DependencyProperty ThumbnailHeightProperty =
+        DependencyProperty.Register(
+            nameof(ThumbnailHeight),
+            typeof(double),
+            typeof(EditorWindow),
+            new PropertyMetadata(87.0));
+
+    public static readonly DependencyProperty GroupMarginProperty =
+        DependencyProperty.Register(
+            nameof(GroupMargin),
+            typeof(Thickness),
+            typeof(EditorWindow),
+            new PropertyMetadata(new Thickness(0, 0, 0, 18)));
+
+    public static readonly DependencyProperty CardMarginProperty =
+        DependencyProperty.Register(
+            nameof(CardMargin),
+            typeof(Thickness),
+            typeof(EditorWindow),
+            new PropertyMetadata(new Thickness(0, 0, 0, 14)));
+
+    public Orientation CarouselOrientation
     {
-        get => (System.Windows.Controls.Orientation)GetValue(CarouselOrientationProperty);
+        get => (Orientation)GetValue(CarouselOrientationProperty);
         set => SetValue(CarouselOrientationProperty, value);
+    }
+
+    public double ThumbnailWidth
+    {
+        get => (double)GetValue(ThumbnailWidthProperty);
+        set => SetValue(ThumbnailWidthProperty, value);
+    }
+
+    public double ThumbnailHeight
+    {
+        get => (double)GetValue(ThumbnailHeightProperty);
+        set => SetValue(ThumbnailHeightProperty, value);
+    }
+
+    public Thickness GroupMargin
+    {
+        get => (Thickness)GetValue(GroupMarginProperty);
+        set => SetValue(GroupMarginProperty, value);
+    }
+
+    public Thickness CardMargin
+    {
+        get => (Thickness)GetValue(CardMarginProperty);
+        set => SetValue(CardMarginProperty, value);
     }
 
     private readonly SettingsService _settings;
     private readonly CaptureStorageService _storage;
     private readonly AnnotationPersistenceService _annotations;
+    private readonly ThumbnailCacheService _thumbnailCache = new();
     private readonly Action _triggerPhotoCapture;
     private readonly Action _triggerVideoCapture;
     private readonly Action _openSettingsAction;
+
+    private HwndSource? _hwndSource;
+    private bool _isNcMaxButtonPressed;
+    private CancellationTokenSource? _thumbLoadCts;
 
     private string? _currentFilePath;
     private MediaKind? _currentKind;
     private BitmapSource? _loadedBitmap;
     private byte[]? _loadedBitmapBgra32;
     private bool _hasCroppedChanges;
+    private bool _isZoomFitted = true;
+
     public string? LastSaveError { get; private set; }
     internal string? CurrentFilePathForTesting => _currentFilePath;
     internal bool HasCroppedChangesForTesting { get => _hasCroppedChanges; set => _hasCroppedChanges = value; }
@@ -68,24 +190,34 @@ public partial class EditorWindow : Window
     internal int UndoCountForTesting => _history.UndoCount;
     internal int RedoCountForTesting => _history.RedoCount;
     internal bool IsEditingTextForTesting => _editingTextBox is not null;
+    internal AnnotationToolType ActiveToolForTesting => _activeTool;
+    internal bool IsCropModeForTesting => _isCropMode;
+    internal double ZoomScaleForTesting => CanvasZoomTransform.ScaleX;
+    internal bool IsZoomFittedForTesting => _isZoomFitted;
+    internal bool ToolbarOnTopForTesting => _settings.Current.ToolbarOnTop;
+    internal bool CarouselOnSideForTesting => _settings.Current.CarouselOnSide;
     internal IReadOnlyList<UIElement> GetAnnotationsForTesting() => GetAnnotationList();
 
-    internal System.Windows.Controls.TextBox CreateTextMarkForTesting(Point pos)
+    internal TextBox CreateTextMarkForTesting(Point pos)
         => CreateInlineTextBox(pos, string.Empty, _activeColor, _fontSize, startEditing: true);
 
-    internal void CommitTextEditForTesting(System.Windows.Controls.TextBox tb) => CommitTextEdit(tb);
+    internal void CommitTextEditForTesting(TextBox tb) => CommitTextEdit(tb);
     internal void SelectElementForTesting(UIElement? el) => SelectElement(el);
     internal void DeleteSelectedForTesting() => DeleteSelectedAnnotation();
     internal void ClearAnnotationsForTesting() => ClearAnnotations_Click(this, new RoutedEventArgs());
     internal void UndoForTesting() => Undo_Click(this, new RoutedEventArgs());
     internal void RedoForTesting() => Redo_Click(this, new RoutedEventArgs());
     internal RenderTargetBitmap? RenderAnnotatedBitmapForTesting() => RenderAnnotatedBitmap();
+
     internal void CropForTesting(Rect rect)
     {
         EnterCropMode();
         _cropRect = rect;
         ApplyCrop();
     }
+
+    internal bool TryHandleToolKeyForTesting(Key key, ModifierKeys modifiers)
+        => TryHandleToolShortcut(key, modifiers);
 
     // Annotation state
     private AnnotationToolType _activeTool = AnnotationToolType.Arrow;
@@ -105,8 +237,11 @@ public partial class EditorWindow : Window
     private UIElement? _activeDraftElement;
     private Polyline? _activePolyline;
     private UIElement? _selectedElement;
-    private Rectangle? _selectionOutlineRect;
+    private ContentControl? _selectionCornersControl;
     private Point _dragElementStart;
+
+    private ToggleButton[] _colorSwatches = Array.Empty<ToggleButton>();
+    private ToggleButton[] _toolButtons = Array.Empty<ToggleButton>();
 
     private enum CropDragHandle
     {
@@ -141,7 +276,7 @@ public partial class EditorWindow : Window
     private UIElement? _sliderGestureElement;
     private MarkStyleSnapshot? _sliderGestureBefore;
 
-    private System.Windows.Controls.TextBox? _editingTextBox;
+    private TextBox? _editingTextBox;
     private string _textBeforeEdit = string.Empty;
     private bool _editingTextBoxIsNew;
 
@@ -152,8 +287,9 @@ public partial class EditorWindow : Window
     private Point _cropDragStart;
     private Rect _cropStartRect;
 
-    // Video player state
+    // Video player & toast timers
     private readonly DispatcherTimer _videoTimer;
+    private readonly DispatcherTimer _toastTimer;
     private bool _isVideoPlaying;
     private bool _isDraggingSeek;
 
@@ -166,7 +302,7 @@ public partial class EditorWindow : Window
         AnnotationPersistenceService? annotations = null)
     {
         InitializeComponent();
-        SnipSlate.Native.Win32Native.EnableDarkTitleBar(this);
+        Win32Native.EnableDarkTitleBar(this);
         _settings = settings;
         _storage = storage;
         _annotations = annotations ?? new AnnotationPersistenceService();
@@ -174,30 +310,53 @@ public partial class EditorWindow : Window
         _triggerVideoCapture = triggerVideoCapture;
         _openSettingsAction = openSettingsAction;
 
+        _colorSwatches = new[] { SwatchRed, SwatchOrange, SwatchYellow, SwatchGreen, SwatchBlue, SwatchWhite, SwatchBlack };
+        _toolButtons = new[] { ToolSelect, ToolCrop, ToolArrow, ToolRectangle, ToolEllipse, ToolLine, ToolPen, ToolHighlighter, ToolText, ToolBlur };
+
         _videoTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         _videoTimer.Tick += VideoTimer_Tick;
 
+        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2200) };
+        _toastTimer.Tick += (_, _) =>
+        {
+            _toastTimer.Stop();
+            ToastBanner.Visibility = Visibility.Collapsed;
+        };
+
         ApplyPersistedPreferences();
         RefreshHotkeyLabels();
-        ApplyCarouselDockLayout();
+        ApplyLayoutFromSettings();
+        UpdateOptionsRowUi();
 
         _history.Changed += UpdateHistoryButtons;
         UpdateHistoryButtons();
 
         StrokeSlider.AddHandler(
-            System.Windows.Controls.Primitives.Thumb.DragCompletedEvent,
-            new System.Windows.Controls.Primitives.DragCompletedEventHandler((_, _) => CommitSliderStyleGesture()));
+            Thumb.DragCompletedEvent,
+            new DragCompletedEventHandler((_, _) => CommitSliderStyleGesture()));
         FontSizeSlider.AddHandler(
-            System.Windows.Controls.Primitives.Thumb.DragCompletedEvent,
-            new System.Windows.Controls.Primitives.DragCompletedEventHandler((_, _) => CommitSliderStyleGesture()));
+            Thumb.DragCompletedEvent,
+            new DragCompletedEventHandler((_, _) => CommitSliderStyleGesture()));
         BlurStrengthSlider.AddHandler(
-            System.Windows.Controls.Primitives.Thumb.DragCompletedEvent,
-            new System.Windows.Controls.Primitives.DragCompletedEventHandler((_, _) => CommitSliderStyleGesture()));
+            Thumb.DragCompletedEvent,
+            new DragCompletedEventHandler((_, _) => CommitSliderStyleGesture()));
 
-        KeyDown += EditorWindow_KeyDown;
+        SourceInitialized += EditorWindow_SourceInitialized;
+        StateChanged += (_, _) => UpdateMaximizedChromeState();
+        DpiChanged += (_, _) => UpdateMaximizedChromeState();
+        PreviewKeyDown += EditorWindow_PreviewKeyDown;
         Closing += EditorWindow_Closing;
+        Closed += (_, _) =>
+        {
+            if (_hwndSource is not null)
+            {
+                _hwndSource.RemoveHook(WndProc);
+                _hwndSource = null;
+            }
+        };
         Loaded += (_, _) =>
         {
+            UpdateMaximizedChromeState();
             RefreshCarousel();
             var last = _settings.Current.LastOpenedFile;
             if (!string.IsNullOrWhiteSpace(last) && File.Exists(last))
@@ -207,42 +366,158 @@ public partial class EditorWindow : Window
         };
     }
 
+    // --- WindowChrome, Maximise Margin, and Windows 11 Snap Menu (HTMAXBUTTON) ---
+
+    private void EditorWindow_SourceInitialized(object? sender, EventArgs e)
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd != IntPtr.Zero)
+        {
+            _hwndSource = HwndSource.FromHwnd(hwnd);
+            _hwndSource?.AddHook(WndProc);
+        }
+        UpdateMaximizedChromeState();
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        switch (msg)
+        {
+            case Win32Native.WM_NCHITTEST:
+            {
+                // Signed 16-bit extraction handles negative coordinates on monitors to the left of primary
+                int screenX = (short)(lParam.ToInt64() & 0xFFFF);
+                int screenY = (short)((lParam.ToInt64() >> 16) & 0xFFFF);
+                if (IsScreenPointOverMaximizeButton(screenX, screenY))
+                {
+                    if (!Equals(MaximizeBtn.Tag, "NcHover"))
+                    {
+                        MaximizeBtn.Tag = "NcHover";
+                    }
+                    handled = true;
+                    return (IntPtr)Win32Native.HTMAXBUTTON;
+                }
+
+                if (MaximizeBtn.Tag is not null)
+                {
+                    MaximizeBtn.Tag = null;
+                }
+                break;
+            }
+
+            case Win32Native.WM_NCMOUSELEAVE:
+                _isNcMaxButtonPressed = false;
+                if (MaximizeBtn.Tag is not null) MaximizeBtn.Tag = null;
+                break;
+
+            case Win32Native.WM_NCLBUTTONDOWN:
+                if (wParam.ToInt32() == Win32Native.HTMAXBUTTON)
+                {
+                    _isNcMaxButtonPressed = true;
+                    handled = true;
+                    return IntPtr.Zero;
+                }
+                break;
+
+            case Win32Native.WM_NCLBUTTONUP:
+                if (wParam.ToInt32() == Win32Native.HTMAXBUTTON && _isNcMaxButtonPressed)
+                {
+                    _isNcMaxButtonPressed = false;
+                    MaximizeBtn.Tag = null;
+                    ToggleMaximize();
+                    handled = true;
+                    return IntPtr.Zero;
+                }
+                _isNcMaxButtonPressed = false;
+                break;
+        }
+
+        return IntPtr.Zero;
+    }
+
+    private bool IsScreenPointOverMaximizeButton(int screenX, int screenY)
+    {
+        if (!IsVisible || !MaximizeBtn.IsVisible || MaximizeBtn.ActualWidth <= 0 || MaximizeBtn.ActualHeight <= 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            var topLeft = MaximizeBtn.PointToScreen(new Point(0, 0));
+            var bottomRight = MaximizeBtn.PointToScreen(new Point(MaximizeBtn.ActualWidth, MaximizeBtn.ActualHeight));
+            return screenX >= topLeft.X && screenX < bottomRight.X &&
+                   screenY >= topLeft.Y && screenY < bottomRight.Y;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private void UpdateMaximizedChromeState()
+    {
+        if (WindowState == WindowState.Maximized)
+        {
+            var dpi = VisualTreeHelper.GetDpi(this);
+            ChromeRootGrid.Margin = Win32Native.GetMaximizedBorderThicknessDip(dpi.DpiScaleX, dpi.DpiScaleY);
+            MaximizeGlyph.Data = Geometry.Parse("M 0.5 2.5 H 7.5 V 9.5 H 0.5 Z M 2.5 2.5 V 0.5 H 9.5 V 7.5 H 7.5");
+            MaximizeBtn.ToolTip = "Restore";
+            System.Windows.Automation.AutomationProperties.SetName(MaximizeBtn, "Restore");
+        }
+        else
+        {
+            ChromeRootGrid.Margin = new Thickness(0);
+            MaximizeGlyph.Data = Geometry.Parse("M 0.5 0.5 H 9.5 V 9.5 H 0.5 Z");
+            MaximizeBtn.ToolTip = "Maximise";
+            System.Windows.Automation.AutomationProperties.SetName(MaximizeBtn, "Maximise");
+        }
+    }
+
+    private void MinimizeBtn_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+    private void MaximizeBtn_Click(object sender, RoutedEventArgs e) => ToggleMaximize();
+    private void CloseBtn_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void ToggleMaximize()
+    {
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+    }
+
+    // --- Preferences & Hotkeys ---
+
     private void ApplyPersistedPreferences()
     {
         _isInitializingControls = true;
         var s = _settings.Current;
 
         _activeColor = ImageHelpers.ParseHexColor(s.SelectedColorHex, Color.FromRgb(255, 59, 48));
-        ActiveColorPreview.Background = new SolidColorBrush(_activeColor);
-
         _strokeWidth = Math.Clamp(s.StrokeWidth, 1, 18);
-        StrokeSlider.Value = _strokeWidth;
-        StrokeValueText.Text = ((int)_strokeWidth).ToString();
-
         _fontSize = Math.Clamp(s.FontSize, 10, 48);
-        FontSizeSlider.Value = _fontSize;
-        FontSizeValueText.Text = ((int)_fontSize).ToString();
-
         _fillShapes = s.FillShapes;
-        FillShapeToggle.IsChecked = _fillShapes;
-
         _hideStyle = s.HideStyle;
         _blurStrength = Math.Clamp(s.BlurStrength, HideRenderer.MinBlurStrength, HideRenderer.MaxBlurStrength);
-        BlurStrengthSlider.Value = _blurStrength;
-        BlurStrengthValueText.Text = _blurStrength.ToString();
+
+        SyncOptionControlsToValues(
+            ColorToHex(_activeColor),
+            _strokeWidth,
+            _fontSize,
+            _fillShapes,
+            _hideStyle,
+            _blurStrength);
 
         SetActiveTool(s.LastTool);
-        UpdateHideControlsUi();
         _isInitializingControls = false;
     }
 
     public void RefreshHotkeyLabels()
     {
         var s = _settings.Current;
-        NewPhotoBtnText.Text = $"Photo Capture ({s.PhotoHotkey})";
-        NewVideoBtnText.Text = $"Video Capture ({s.VideoHotkey})";
-        EmptyStateHintText.Text = $"Press {s.PhotoHotkey} for Photo Capture or {s.VideoHotkey} for Video Capture";
+        PhotoShortcutHint.Text = s.PhotoHotkey.ToString();
+        VideoShortcutHint.Text = s.VideoHotkey.ToString();
+        EmptyStateHintText.Text = $"Press {s.PhotoHotkey} for a photo or {s.VideoHotkey} for a video.";
     }
+
+    // --- Loading Captures ---
 
     public void LoadFile(string filePath)
     {
@@ -268,12 +543,14 @@ public partial class EditorWindow : Window
         _settings.RecordRecentFile(item.FilePath);
 
         EmptyStatePanel.Visibility = Visibility.Collapsed;
+        TitleFileNameText.Text = item.FileName;
+        Title = $"SnipSlate — {item.FileName}";
 
         if (item.Kind == MediaKind.Image)
         {
             VideoPlayerPanel.Visibility = Visibility.Collapsed;
             ImageScrollViewer.Visibility = Visibility.Visible;
-            AnnotationToolbar.IsEnabled = true;
+            SetToolsEnabled(true);
 
             var cleanBasePath = _annotations.ResolveCleanBaseImagePath(item.FilePath);
             _loadedBitmap = ImageHelpers.LoadBitmapImageUnlocked(cleanBasePath);
@@ -294,48 +571,141 @@ public partial class EditorWindow : Window
 
             ClearAnnotationCanvas();
             LoadPersistedAnnotationsForCurrentFile();
+            _isZoomFitted = true;
+            ZoomDimsText.Text = $"{_loadedBitmap.PixelWidth} × {_loadedBitmap.PixelHeight}";
             Dispatcher.InvokeAsync(() =>
             {
                 ImageScrollViewer.UpdateLayout();
-                ZoomToFit();
+                if (_isZoomFitted) ZoomToFit();
             }, DispatcherPriority.Loaded);
-            StatusText.Text = $"{item.FileName}  •  {_loadedBitmap.PixelWidth} × {_loadedBitmap.PixelHeight} px";
         }
         else
         {
+            _loadedBitmap = null;
+            _loadedBitmapBgra32 = null;
+            BaseImage.Source = null;
+            ClearAnnotationCanvas();
+            ClearSaveError();
+
             ImageScrollViewer.Visibility = Visibility.Collapsed;
             VideoPlayerPanel.Visibility = Visibility.Visible;
-            AnnotationToolbar.IsEnabled = false;
+            SetToolsEnabled(false);
 
             VideoPlayerElement.Source = new Uri(item.FilePath, UriKind.Absolute);
             VideoPlayerElement.Play();
             _isVideoPlaying = true;
             VideoPlayPauseBtn.Content = "Pause";
             _videoTimer.Start();
-            StatusText.Text = $"{item.FileName}  •  MP4 Video";
         }
 
-        Title = $"SnipSlate — {item.FileName}";
+        UpdateOptionsRowUi();
+        UpdateHistoryButtons();
         RefreshCarousel();
     }
 
+    private void SetToolsEnabled(bool enabled)
+    {
+        foreach (var btn in _toolButtons)
+        {
+            btn.IsEnabled = enabled;
+        }
+    }
+
+    // --- Captures Panel (Day Grouping + Async In-Memory Cached Thumbnails) ---
+
     public void RefreshCarousel()
     {
-        var recent = _storage.GetRecentItems();
-        var cards = recent.Select(item =>
-        {
-            bool isSelected = string.Equals(item.FilePath, _currentFilePath, StringComparison.OrdinalIgnoreCase);
-            return new CarouselCardViewModel
-            {
-                FilePath = item.FilePath,
-                FileName = item.FileName,
-                Kind = item.Kind,
-                Thumbnail = item.Kind == MediaKind.Image ? LibraryWindow.CreateThumbnail(item.FilePath) : null,
-                IsSelected = isSelected
-            };
-        }).ToList();
+        _thumbLoadCts?.Cancel();
+        _thumbLoadCts?.Dispose();
+        _thumbLoadCts = new CancellationTokenSource();
+        var ct = _thumbLoadCts.Token;
 
-        CarouselItemsControl.ItemsSource = cards;
+        var recent = _storage.GetRecentItems();
+        var grouped = CaptureGrouping.GroupNewestFirst(recent, DateTime.Now);
+        int decodeWidth = _settings.Current.CarouselOnSide ? 296 : 236;
+
+        var groupVms = new List<CaptureDayGroupViewModel>(grouped.Count);
+        var toLoad = new List<(CarouselCardViewModel Card, MediaItem Item)>();
+
+        foreach (var group in grouped)
+        {
+            var cardVms = new List<CarouselCardViewModel>(group.Items.Count);
+            foreach (var item in group.Items)
+            {
+                bool isSelected = string.Equals(item.FilePath, _currentFilePath, StringComparison.OrdinalIgnoreCase);
+                var card = new CarouselCardViewModel
+                {
+                    FilePath = item.FilePath,
+                    FileName = item.FileName,
+                    TimeLabel = CaptureGrouping.FormatTime(item.CreationTimeUtc.ToLocalTime()),
+                    Kind = item.Kind,
+                    LastWriteTimeUtc = item.LastWriteTimeUtc,
+                    IsSelected = isSelected
+                };
+
+                if (_thumbnailCache.TryGetCached(item.FilePath, item.LastWriteTimeUtc, decodeWidth, out var cached))
+                {
+                    card.Thumbnail = cached.Thumbnail;
+                    card.DurationText = cached.Duration.HasValue
+                        ? CaptureGrouping.FormatDuration(cached.Duration.Value)
+                        : string.Empty;
+                }
+                else
+                {
+                    toLoad.Add((card, item));
+                }
+
+                cardVms.Add(card);
+            }
+
+            groupVms.Add(new CaptureDayGroupViewModel
+            {
+                Header = group.Header,
+                Items = cardVms
+            });
+        }
+
+        CarouselItemsControl.ItemsSource = groupVms;
+
+        foreach (var (card, item) in toLoad)
+        {
+            _ = LoadCardThumbnailAsync(card, item, decodeWidth, ct);
+        }
+    }
+
+    private async Task LoadCardThumbnailAsync(CarouselCardViewModel card, MediaItem item, int decodeWidth, CancellationToken ct)
+    {
+        try
+        {
+            var result = await _thumbnailCache.GetOrLoadAsync(
+                item.FilePath, item.Kind, item.LastWriteTimeUtc, decodeWidth, ct);
+            if (ct.IsCancellationRequested) return;
+
+            await Dispatcher.InvokeAsync(() =>
+            {
+                if (ct.IsCancellationRequested) return;
+                card.Thumbnail = result.Thumbnail;
+                card.DurationText = result.Duration.HasValue
+                    ? CaptureGrouping.FormatDuration(result.Duration.Value)
+                    : string.Empty;
+            }, DispatcherPriority.Background);
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by a newer refresh
+        }
+        catch
+        {
+            // Keep fallback visual on unreadable media
+        }
+    }
+
+    // --- Layout Docking (Captures Right/Bottom & Tools Left/Top) ---
+
+    public void ApplyLayoutFromSettings()
+    {
+        ApplyCarouselDockLayout();
+        ApplyToolsDockLayout();
     }
 
     private void ApplyCarouselDockLayout()
@@ -343,27 +713,196 @@ public partial class EditorWindow : Window
         bool side = _settings.Current.CarouselOnSide;
         if (side)
         {
-            BottomCarouselRow.Height = new GridLength(0);
-            SideCarouselCol.Width = new GridLength(210);
-            Grid.SetRow(CarouselContainer, 0);
-            Grid.SetColumn(CarouselContainer, 1);
-            CarouselContainer.BorderThickness = new Thickness(1, 0, 0, 0);
-            CarouselOrientation = System.Windows.Controls.Orientation.Vertical;
+            BottomCapturesRow.Height = new GridLength(0);
+            SideCapturesCol.Width = new GridLength(196);
+            Grid.SetRow(CapturesContainer, 0);
+            Grid.SetColumn(CapturesContainer, 1);
+            Grid.SetColumnSpan(CapturesContainer, 1);
+            CapturesContainer.BorderThickness = new Thickness(1, 0, 0, 0);
+
+            CapturesHeaderRow.Height = GridLength.Auto;
+            CapturesHeaderCol.Width = new GridLength(1, GridUnitType.Star);
+            CapturesListCol.Width = new GridLength(0);
+            Grid.SetRow(CapturesHeaderPanel, 0);
+            Grid.SetColumn(CapturesHeaderPanel, 0);
+            CapturesHeaderPanel.Margin = new Thickness(16, 0, 6, 0);
+            Grid.SetRow(CapturesHeadingText, 0);
+            Grid.SetColumn(CapturesHeadingText, 0);
+            CapturesHeadingText.Margin = new Thickness(0);
+            Grid.SetRow(CapturesHeaderActions, 0);
+            Grid.SetColumn(CapturesHeaderActions, 1);
+            CapturesHeaderActions.HorizontalAlignment = System.Windows.HorizontalAlignment.Right;
+            CapturesHeaderActions.Margin = new Thickness(0);
+
+            Grid.SetRow(CarouselScrollViewer, 1);
+            Grid.SetColumn(CarouselScrollViewer, 0);
+            CarouselItemsControl.Margin = new Thickness(16, 6, 16, 16);
+
+            CarouselOrientation = Orientation.Vertical;
+            ThumbnailWidth = 148;
+            ThumbnailHeight = 87;
+            GroupMargin = new Thickness(0, 0, 0, 18);
+            CardMargin = new Thickness(0, 0, 0, 14);
             CarouselScrollViewer.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
             CarouselScrollViewer.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
-            ToggleCarouselDockBtn.Content = "Dock Bottom";
+
+            MoveCapturesIconPath.Data = (Geometry)FindResource("IconCapturesToBottom");
+            ToggleCarouselDockBtn.ToolTip = "Move captures to the bottom";
+            System.Windows.Automation.AutomationProperties.SetName(ToggleCarouselDockBtn, "Move captures to the bottom");
         }
         else
         {
-            SideCarouselCol.Width = new GridLength(0);
-            BottomCarouselRow.Height = new GridLength(156);
-            Grid.SetRow(CarouselContainer, 1);
-            Grid.SetColumn(CarouselContainer, 0);
-            CarouselContainer.BorderThickness = new Thickness(0, 1, 0, 0);
-            CarouselOrientation = System.Windows.Controls.Orientation.Horizontal;
+            SideCapturesCol.Width = new GridLength(0);
+            BottomCapturesRow.Height = new GridLength(148);
+            Grid.SetRow(CapturesContainer, 1);
+            Grid.SetColumn(CapturesContainer, 0);
+            Grid.SetColumnSpan(CapturesContainer, 2);
+            CapturesContainer.BorderThickness = new Thickness(0, 1, 0, 0);
+
+            CapturesHeaderRow.Height = new GridLength(1, GridUnitType.Star);
+            CapturesHeaderCol.Width = new GridLength(124);
+            CapturesListCol.Width = new GridLength(1, GridUnitType.Star);
+            Grid.SetRow(CapturesHeaderPanel, 0);
+            Grid.SetColumn(CapturesHeaderPanel, 0);
+            CapturesHeaderPanel.Margin = new Thickness(8, 12, 2, 0);
+            Grid.SetRow(CapturesHeadingText, 0);
+            Grid.SetColumn(CapturesHeadingText, 0);
+            CapturesHeadingText.Margin = new Thickness(8, 0, 0, 6);
+            Grid.SetRow(CapturesHeaderActions, 1);
+            Grid.SetColumn(CapturesHeaderActions, 0);
+            CapturesHeaderActions.HorizontalAlignment = System.Windows.HorizontalAlignment.Left;
+            CapturesHeaderActions.Margin = new Thickness(0);
+
+            Grid.SetRow(CarouselScrollViewer, 0);
+            Grid.SetColumn(CarouselScrollViewer, 1);
+            CarouselItemsControl.Margin = new Thickness(8, 10, 16, 6);
+
+            CarouselOrientation = Orientation.Horizontal;
+            ThumbnailWidth = 118;
+            ThumbnailHeight = 69;
+            GroupMargin = new Thickness(0, 0, 18, 0);
+            CardMargin = new Thickness(0, 0, 14, 0);
             CarouselScrollViewer.HorizontalScrollBarVisibility = ScrollBarVisibility.Auto;
             CarouselScrollViewer.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
-            ToggleCarouselDockBtn.Content = "Dock Side";
+
+            MoveCapturesIconPath.Data = (Geometry)FindResource("IconCapturesToSide");
+            ToggleCarouselDockBtn.ToolTip = "Move captures to the side";
+            System.Windows.Automation.AutomationProperties.SetName(ToggleCarouselDockBtn, "Move captures to the side");
+        }
+
+        if (_isZoomFitted && _loadedBitmap is not null && _currentKind == MediaKind.Image)
+        {
+            Dispatcher.InvokeAsync(ZoomToFit, DispatcherPriority.Loaded);
+        }
+    }
+
+    private void ApplyToolsDockLayout()
+    {
+        bool top = _settings.Current.ToolbarOnTop;
+        if (top)
+        {
+            LeftToolsCol.Width = new GridLength(0);
+            TopToolsRow.Height = GridLength.Auto;
+            Grid.SetRow(ToolsRailBorder, 0);
+            Grid.SetColumn(ToolsRailBorder, 0);
+            Grid.SetColumnSpan(ToolsRailBorder, 2);
+            ToolsRailBorder.BorderThickness = new Thickness(0, 0, 0, 1);
+            ToolsRailBorder.Padding = new Thickness(10, 4, 10, 4);
+
+            ToolsPanel.Orientation = Orientation.Horizontal;
+            ToolsPanel.HorizontalAlignment = System.Windows.HorizontalAlignment.Left;
+            ToolsPanel.VerticalAlignment = VerticalAlignment.Center;
+            ToolsScrollViewer.HorizontalScrollBarVisibility = ScrollBarVisibility.Auto;
+            ToolsScrollViewer.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
+
+            UpdateToolButtonMargins(top: true);
+
+            // Re-parent the same ZoomBar into the right side of the top tool row
+            MoveZoomBarTo(TopToolsZoomSlot, isFloating: false);
+            TopToolsZoomSlot.Visibility = Visibility.Visible;
+            FloatingZoomHost.Visibility = Visibility.Collapsed;
+            ImageScrollViewer.Margin = new Thickness(0);
+
+            MoveToolsIconPath.Data = (Geometry)FindResource("IconToolsToSide");
+            MoveToolsBtn.ToolTip = "Move tools to the side";
+            System.Windows.Automation.AutomationProperties.SetName(MoveToolsBtn, "Move tools to the side");
+        }
+        else
+        {
+            TopToolsRow.Height = new GridLength(0);
+            LeftToolsCol.Width = new GridLength(72);
+            Grid.SetRow(ToolsRailBorder, 1);
+            Grid.SetColumn(ToolsRailBorder, 0);
+            Grid.SetColumnSpan(ToolsRailBorder, 1);
+            ToolsRailBorder.BorderThickness = new Thickness(0, 0, 1, 0);
+            ToolsRailBorder.Padding = new Thickness(8, 10, 8, 10);
+
+            ToolsPanel.Orientation = Orientation.Vertical;
+            ToolsPanel.HorizontalAlignment = System.Windows.HorizontalAlignment.Center;
+            ToolsPanel.VerticalAlignment = VerticalAlignment.Top;
+            ToolsScrollViewer.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            ToolsScrollViewer.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+
+            UpdateToolButtonMargins(top: false);
+
+            // Re-parent the same ZoomBar into the floating bottom-left host, leaving 52 px free at bottom
+            MoveZoomBarTo(FloatingZoomHost, isFloating: true);
+            TopToolsZoomSlot.Visibility = Visibility.Collapsed;
+            FloatingZoomHost.Visibility = Visibility.Visible;
+            ImageScrollViewer.Margin = new Thickness(0, 0, 0, 52);
+
+            MoveToolsIconPath.Data = (Geometry)FindResource("IconToolsToTop");
+            MoveToolsBtn.ToolTip = "Move tools to the top";
+            System.Windows.Automation.AutomationProperties.SetName(MoveToolsBtn, "Move tools to the top");
+        }
+
+        if (_isZoomFitted && _loadedBitmap is not null && _currentKind == MediaKind.Image)
+        {
+            Dispatcher.InvokeAsync(ZoomToFit, DispatcherPriority.Loaded);
+        }
+    }
+
+    private void UpdateToolButtonMargins(bool top)
+    {
+        for (int i = 0; i < _toolButtons.Length; i++)
+        {
+            var btn = _toolButtons[i];
+            bool extraAfter = btn == ToolCrop || btn == ToolText;
+            bool isLast = i == _toolButtons.Length - 1;
+            if (top)
+            {
+                btn.Margin = isLast ? new Thickness(0) : new Thickness(0, 0, extraAfter ? 14 : 4, 0);
+            }
+            else
+            {
+                btn.Margin = isLast ? new Thickness(0) : new Thickness(0, 0, 0, extraAfter ? 15 : 5);
+            }
+        }
+    }
+
+    private void MoveZoomBarTo(Panel targetHost, bool isFloating)
+    {
+        if (ZoomBar.Parent is Panel currentParent && !ReferenceEquals(currentParent, targetHost))
+        {
+            currentParent.Children.Remove(ZoomBar);
+            targetHost.Children.Add(ZoomBar);
+        }
+
+        if (isFloating)
+        {
+            ZoomBar.SetResourceReference(Border.BackgroundProperty, "BarBrush");
+            ZoomBar.SetResourceReference(Border.BorderBrushProperty, "LineBrush");
+            ZoomBar.BorderThickness = new Thickness(1);
+            ZoomBar.CornerRadius = new CornerRadius(8);
+            ZoomBar.Padding = new Thickness(3);
+        }
+        else
+        {
+            ZoomBar.Background = Brushes.Transparent;
+            ZoomBar.BorderBrush = Brushes.Transparent;
+            ZoomBar.BorderThickness = new Thickness(0);
+            ZoomBar.CornerRadius = new CornerRadius(0);
+            ZoomBar.Padding = new Thickness(0);
         }
     }
 
@@ -374,9 +913,27 @@ public partial class EditorWindow : Window
         ApplyCarouselDockLayout();
     }
 
-    private void EditorWindow_KeyDown(object sender, KeyEventArgs e)
+    private void ToggleToolsDock_Click(object sender, RoutedEventArgs e)
     {
-        if (Keyboard.FocusedElement is System.Windows.Controls.TextBox) return;
+        _settings.Current.ToolbarOnTop = !_settings.Current.ToolbarOnTop;
+        _settings.Save();
+        ApplyToolsDockLayout();
+    }
+
+    // --- Keyboard Shortcuts & Tool Keys ---
+
+    private bool IsActivelyTypingInTextBox()
+    {
+        if (Keyboard.FocusedElement is TextBox focusedTb && !focusedTb.IsReadOnly)
+        {
+            return true;
+        }
+        return _editingTextBox is not null && !_editingTextBox.IsReadOnly;
+    }
+
+    private void EditorWindow_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (IsActivelyTypingInTextBox()) return;
 
         if (_isCropMode)
         {
@@ -394,34 +951,98 @@ public partial class EditorWindow : Window
             }
         }
 
-        if (e.Key == Key.C && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+        var mods = Keyboard.Modifiers;
+
+        if (e.Key == Key.C && mods == ModifierKeys.Control)
         {
-            CopyCurrentImageToClipboard();
+            CopyPrimaryMedia();
             e.Handled = true;
+            return;
         }
-        else if (e.Key == Key.S && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+        if (e.Key == Key.S && mods == ModifierKeys.Control)
         {
             SaveCurrentImage();
             e.Handled = true;
+            return;
         }
-        else if (e.Key == Key.Z && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+        if (e.Key == Key.Z && mods == ModifierKeys.Control)
         {
             Undo_Click(sender, e);
             e.Handled = true;
+            return;
         }
-        else if (e.Key == Key.Y && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+        if (e.Key == Key.Y && mods == ModifierKeys.Control)
         {
             Redo_Click(sender, e);
             e.Handled = true;
+            return;
         }
-        else if (e.Key == Key.Delete && _selectedElement is not null)
+        if (e.Key == Key.Delete && mods == ModifierKeys.None && _selectedElement is not null)
         {
             DeleteSelectedAnnotation();
+            e.Handled = true;
+            return;
+        }
+
+        if (TryHandleToolShortcut(e.Key, mods))
+        {
             e.Handled = true;
         }
     }
 
-    private void EditorWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    private bool TryHandleToolShortcut(Key key, ModifierKeys modifiers)
+    {
+        if (modifiers != ModifierKeys.None) return false;
+        if (_currentKind != MediaKind.Image || _loadedBitmap is null) return false;
+        if (IsActivelyTypingInTextBox()) return false;
+
+        switch (key)
+        {
+            case Key.V:
+                if (_isCropMode) ExitCropMode(restoreActiveTool: false);
+                SetActiveTool(AnnotationToolType.Select);
+                return true;
+            case Key.C:
+                if (!_isCropMode) EnterCropMode();
+                return true;
+            case Key.A:
+                if (_isCropMode) ExitCropMode(restoreActiveTool: false);
+                SetActiveTool(AnnotationToolType.Arrow);
+                return true;
+            case Key.B:
+                if (_isCropMode) ExitCropMode(restoreActiveTool: false);
+                SetActiveTool(AnnotationToolType.Rectangle);
+                return true;
+            case Key.O:
+                if (_isCropMode) ExitCropMode(restoreActiveTool: false);
+                SetActiveTool(AnnotationToolType.Ellipse);
+                return true;
+            case Key.L:
+                if (_isCropMode) ExitCropMode(restoreActiveTool: false);
+                SetActiveTool(AnnotationToolType.Line);
+                return true;
+            case Key.P:
+                if (_isCropMode) ExitCropMode(restoreActiveTool: false);
+                SetActiveTool(AnnotationToolType.Pen);
+                return true;
+            case Key.H:
+                if (_isCropMode) ExitCropMode(restoreActiveTool: false);
+                SetActiveTool(AnnotationToolType.Highlighter);
+                return true;
+            case Key.T:
+                if (_isCropMode) ExitCropMode(restoreActiveTool: false);
+                SetActiveTool(AnnotationToolType.Text);
+                return true;
+            case Key.X:
+                if (_isCropMode) ExitCropMode(restoreActiveTool: false);
+                SetActiveTool(AnnotationToolType.Blur);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void EditorWindow_Closing(object? sender, CancelEventArgs e)
     {
         // Hide to tray instead of exiting so global hotkeys stay alive
         e.Cancel = true;
@@ -436,9 +1057,9 @@ public partial class EditorWindow : Window
         Hide();
     }
 
-    internal void HandleClosingForTesting(System.ComponentModel.CancelEventArgs e) => EditorWindow_Closing(this, e);
+    internal void HandleClosingForTesting(CancelEventArgs e) => EditorWindow_Closing(this, e);
 
-    // --- Tool Selection & Preferences ---
+    // --- Tool Selection & Context-Sensitive Options Row ---
 
     private void SetActiveTool(AnnotationToolType tool)
     {
@@ -454,6 +1075,11 @@ public partial class EditorWindow : Window
         ToolBlur.IsChecked = tool == AnnotationToolType.Blur;
         ToolCrop.IsChecked = false;
 
+        if (tool != AnnotationToolType.Select && _selectedElement is not null)
+        {
+            SelectElement(null);
+        }
+
         AnnotationCanvas.Cursor = tool == AnnotationToolType.Select
             ? System.Windows.Input.Cursors.Arrow
             : tool == AnnotationToolType.Text
@@ -466,39 +1092,151 @@ public partial class EditorWindow : Window
             _settings.Save();
         }
 
-        UpdateHideControlsUi();
+        UpdateOptionsRowUi();
     }
 
-    private void UpdateHideControlsUi()
+    private void UpdateOptionsRowUi()
     {
-        if (HideOptionsPanel is null) return;
+        if (OptionsLeftPanel is null) return;
 
-        bool selectedIsHide = _selectedElement is FrameworkElement fe &&
-                              fe.Tag is AnnotationItemDto selectedDto &&
-                              selectedDto.Tool == AnnotationToolType.Blur;
+        bool isVideo = _currentKind == MediaKind.Video;
+        bool isPhoto = _currentKind == MediaKind.Image && _loadedBitmap is not null;
 
-        bool showHide = _activeTool == AnnotationToolType.Blur || selectedIsHide;
-        HideOptionsPanel.Visibility = showHide ? Visibility.Visible : Visibility.Collapsed;
-        if (!showHide) return;
+        CopyPrimaryBtnText.Text = isVideo ? "Copy video" : "Copy image";
+        CopyPrimaryBtn.IsEnabled = isPhoto || isVideo;
+        SaveCopyBtn.IsEnabled = isPhoto || isVideo;
+        ZoomBar.Visibility = isPhoto ? Visibility.Visible : Visibility.Collapsed;
+        OptionsRightActions.Visibility = isPhoto ? Visibility.Visible : Visibility.Collapsed;
 
-        HideStyle displayStyle = selectedIsHide
-            ? ((AnnotationItemDto)((FrameworkElement)_selectedElement!).Tag).HideStyle
-            : _hideStyle;
-        int displayStrength = selectedIsHide
-            ? Math.Clamp(((AnnotationItemDto)((FrameworkElement)_selectedElement!).Tag).BlurStrength,
+        // Default collapse all option groups
+        ColorOptionsGroup.Visibility = Visibility.Collapsed;
+        ThicknessOptionsGroup.Visibility = Visibility.Collapsed;
+        TextSizeOptionsGroup.Visibility = Visibility.Collapsed;
+        FillOptionsGroup.Visibility = Visibility.Collapsed;
+        HideOptionsPanel.Visibility = Visibility.Collapsed;
+        CropOptionsGroup.Visibility = Visibility.Collapsed;
+        OptionsHintText.Visibility = Visibility.Collapsed;
+        DeleteSelectedBtn.Visibility = Visibility.Collapsed;
+
+        if (isVideo)
+        {
+            OptionsHintText.Text = "Videos can be played, copied and saved here.";
+            OptionsHintText.Visibility = Visibility.Visible;
+            return;
+        }
+
+        if (!isPhoto)
+        {
+            return;
+        }
+
+        if (_isCropMode)
+        {
+            CropOptionsGroup.Visibility = Visibility.Visible;
+            return;
+        }
+
+        AnnotationItemDto? selectedDto = _selectedElement is FrameworkElement sfe
+            ? sfe.Tag as AnnotationItemDto
+            : null;
+
+        if (_activeTool == AnnotationToolType.Select && selectedDto is null)
+        {
+            OptionsHintText.Text = "Click a mark to move, change or delete it.";
+            OptionsHintText.Visibility = Visibility.Visible;
+            return;
+        }
+
+        AnnotationToolType effectiveTool = selectedDto?.Tool ?? _activeTool;
+
+        string displayColorHex = selectedDto is not null ? selectedDto.ColorHex : ColorToHex(_activeColor);
+        double displayStroke = selectedDto is not null ? Math.Clamp(selectedDto.StrokeWidth, 1, 18) : _strokeWidth;
+        double displayFontSize = selectedDto is not null ? Math.Clamp(selectedDto.FontSize, 10, 48) : _fontSize;
+        bool displayFilled = selectedDto is not null ? selectedDto.IsFilled : _fillShapes;
+        HideStyle displayHideStyle = selectedDto is not null ? selectedDto.HideStyle : _hideStyle;
+        int displayBlurStrength = selectedDto is not null
+            ? Math.Clamp(selectedDto.BlurStrength <= 0 ? HideRenderer.DefaultBlurStrength : selectedDto.BlurStrength,
                 HideRenderer.MinBlurStrength, HideRenderer.MaxBlurStrength)
             : _blurStrength;
 
+        SyncOptionControlsToValues(
+            displayColorHex,
+            displayStroke,
+            displayFontSize,
+            displayFilled,
+            displayHideStyle,
+            displayBlurStrength);
+
+        switch (effectiveTool)
+        {
+            case AnnotationToolType.Arrow:
+            case AnnotationToolType.Line:
+            case AnnotationToolType.Pen:
+            case AnnotationToolType.Highlighter:
+                ColorOptionsGroup.Visibility = Visibility.Visible;
+                ThicknessOptionsGroup.Visibility = Visibility.Visible;
+                break;
+
+            case AnnotationToolType.Rectangle:
+            case AnnotationToolType.Ellipse:
+                ColorOptionsGroup.Visibility = Visibility.Visible;
+                ThicknessOptionsGroup.Visibility = Visibility.Visible;
+                FillOptionsGroup.Visibility = Visibility.Visible;
+                break;
+
+            case AnnotationToolType.Text:
+                ColorOptionsGroup.Visibility = Visibility.Visible;
+                TextSizeOptionsGroup.Visibility = Visibility.Visible;
+                break;
+
+            case AnnotationToolType.Blur:
+                HideOptionsPanel.Visibility = Visibility.Visible;
+                break;
+        }
+
+        if (selectedDto is not null)
+        {
+            DeleteSelectedBtn.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void SyncOptionControlsToValues(
+        string colorHex,
+        double strokeWidth,
+        double fontSize,
+        bool isFilled,
+        HideStyle hideStyle,
+        int blurStrength)
+    {
         bool prevInit = _isInitializingControls;
         _isInitializingControls = true;
-        HideModeBlurBtn.IsChecked = displayStyle == HideStyle.Blur;
-        HideModeRedactBtn.IsChecked = displayStyle == HideStyle.Redact;
-        BlurStrengthPanel.Visibility = displayStyle == HideStyle.Blur ? Visibility.Visible : Visibility.Collapsed;
-        BlurStrengthSlider.Value = displayStrength;
-        BlurStrengthValueText.Text = displayStrength.ToString();
-        HideHintText.Text = displayStyle == HideStyle.Blur
+
+        var parsedColor = ImageHelpers.ParseHexColor(colorHex, _activeColor);
+        string normalizedHex = ColorToHex(parsedColor);
+        foreach (var sw in _colorSwatches)
+        {
+            sw.IsChecked = sw.Tag is string tag &&
+                           string.Equals(tag, normalizedHex, StringComparison.OrdinalIgnoreCase);
+        }
+
+        StrokeSlider.Value = Math.Clamp(strokeWidth, 1, 18);
+        ThicknessSampleBar.Height = Math.Clamp(strokeWidth, 1, 18);
+        ThicknessSampleBar.Background = new SolidColorBrush(parsedColor);
+
+        FontSizeSlider.Value = Math.Clamp(fontSize, 10, 48);
+        FontSizeValueText.Text = ((int)Math.Round(fontSize)).ToString();
+
+        FillOutlineBtn.IsChecked = !isFilled;
+        FillFilledBtn.IsChecked = isFilled;
+
+        HideModeBlurBtn.IsChecked = hideStyle == HideStyle.Blur;
+        HideModeRedactBtn.IsChecked = hideStyle == HideStyle.Redact;
+        BlurStrengthPanel.Visibility = hideStyle == HideStyle.Blur ? Visibility.Visible : Visibility.Collapsed;
+        BlurStrengthSlider.Value = Math.Clamp(blurStrength, HideRenderer.MinBlurStrength, HideRenderer.MaxBlurStrength);
+        HideHintText.Text = hideStyle == HideStyle.Blur
             ? "For passwords and numbers, use Redact."
             : "Nothing underneath is left in the image you share.";
+
         _isInitializingControls = prevInit;
     }
 
@@ -540,15 +1278,14 @@ public partial class EditorWindow : Window
             }
         }
 
-        UpdateHideControlsUi();
+        UpdateOptionsRowUi();
     }
 
     private void BlurStrengthSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (_isInitializingControls || BlurStrengthValueText is null) return;
+        if (_isInitializingControls) return;
         int strength = Math.Clamp((int)Math.Round(e.NewValue), HideRenderer.MinBlurStrength, HideRenderer.MaxBlurStrength);
         _blurStrength = strength;
-        BlurStrengthValueText.Text = strength.ToString();
         _settings.Current.BlurStrength = strength;
         _settings.Save();
 
@@ -597,14 +1334,17 @@ public partial class EditorWindow : Window
         if (sender is FrameworkElement fe && fe.Tag is string tag &&
             Enum.TryParse<AnnotationToolType>(tag, out var tool))
         {
-            if (_isCropMode) ExitCropMode();
+            if (_isCropMode) ExitCropMode(restoreActiveTool: false);
             SetActiveTool(tool);
         }
     }
 
-    private void FillShapeToggle_Click(object sender, RoutedEventArgs e)
+    private void FillOutline_Click(object sender, RoutedEventArgs e) => SetFillMode(false);
+    private void FillFilled_Click(object sender, RoutedEventArgs e) => SetFillMode(true);
+
+    private void SetFillMode(bool filled)
     {
-        _fillShapes = FillShapeToggle.IsChecked == true;
+        _fillShapes = filled;
         _settings.Current.FillShapes = _fillShapes;
         _settings.Save();
 
@@ -619,6 +1359,8 @@ public partial class EditorWindow : Window
                     _selectedElement, before, after, ApplyStyleSnapshot, IsHideElement(_selectedElement)));
             }
         }
+
+        UpdateOptionsRowUi();
     }
 
     private void ColorSwatch_Click(object sender, RoutedEventArgs e)
@@ -646,7 +1388,6 @@ public partial class EditorWindow : Window
     private void SetActiveColor(string hex)
     {
         _activeColor = ImageHelpers.ParseHexColor(hex, _activeColor);
-        ActiveColorPreview.Background = new SolidColorBrush(_activeColor);
         _settings.Current.SelectedColorHex = hex;
         _settings.Save();
 
@@ -661,6 +1402,8 @@ public partial class EditorWindow : Window
                     _selectedElement, before, after, ApplyStyleSnapshot, IsHideElement(_selectedElement)));
             }
         }
+
+        UpdateOptionsRowUi();
     }
 
     private void StyleSlider_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -699,7 +1442,6 @@ public partial class EditorWindow : Window
             hideDto.Tool == AnnotationToolType.Blur &&
             hideDto.HideStyle == HideStyle.Blur)
         {
-            // Render exact full-resolution blur now that the slider drag has finished
             RefreshHideElement(hideImg, hideDto, useDragPreview: false);
         }
         var after = CaptureStyleSnapshot(target);
@@ -717,9 +1459,9 @@ public partial class EditorWindow : Window
 
     private void StrokeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (_isInitializingControls || StrokeValueText is null) return;
+        if (_isInitializingControls) return;
         _strokeWidth = Math.Round(e.NewValue);
-        StrokeValueText.Text = ((int)_strokeWidth).ToString();
+        ThicknessSampleBar.Height = Math.Clamp(_strokeWidth, 1, 18);
         _settings.Current.StrokeWidth = _strokeWidth;
         _settings.Save();
 
@@ -747,7 +1489,7 @@ public partial class EditorWindow : Window
         _settings.Current.FontSize = _fontSize;
         _settings.Save();
 
-        if (_selectedElement is System.Windows.Controls.TextBox tb && tb.Tag is AnnotationItemDto dto)
+        if (_selectedElement is TextBox tb && tb.Tag is AnnotationItemDto dto)
         {
             var before = !_isSliderGestureActive ? CaptureStyleSnapshot(tb) : null;
             tb.FontSize = _fontSize;
@@ -1082,7 +1824,10 @@ public partial class EditorWindow : Window
 
         _activeDraftElement = null;
         _activePolyline = null;
+        UpdateHistoryButtons();
     }
+
+    // --- Hide (Blur & Redact) Rendering ---
 
     private static int GenerateBlurSeed() => RandomNumberGenerator.GetInt32(1, int.MaxValue);
 
@@ -1270,7 +2015,9 @@ public partial class EditorWindow : Window
         img.Source = wb;
     }
 
-    private System.Windows.Controls.TextBox CreateInlineTextBox(
+    // --- Inline Text Marks ---
+
+    private TextBox CreateInlineTextBox(
         Point pos,
         string initialText,
         Color color,
@@ -1287,7 +2034,7 @@ public partial class EditorWindow : Window
             Text = initialText
         };
 
-        var tb = new System.Windows.Controls.TextBox
+        var tb = new TextBox
         {
             Text = initialText,
             Foreground = new SolidColorBrush(color),
@@ -1301,6 +2048,7 @@ public partial class EditorWindow : Window
             MinHeight = 28,
             Padding = new Thickness(5, 2, 5, 2),
             IsReadOnly = !startEditing,
+            Focusable = startEditing,
             Cursor = startEditing ? System.Windows.Input.Cursors.IBeam : System.Windows.Input.Cursors.SizeAll,
             Tag = dto
         };
@@ -1312,6 +2060,7 @@ public partial class EditorWindow : Window
             _textBeforeEdit = tb.Text;
             _editingTextBoxIsNew = isNew;
             tb.IsReadOnly = false;
+            tb.Focusable = true;
             tb.Cursor = System.Windows.Input.Cursors.IBeam;
             tb.Background = new SolidColorBrush(Color.FromArgb(95, 15, 23, 42));
             tb.BorderThickness = new Thickness(1.5);
@@ -1392,7 +2141,7 @@ public partial class EditorWindow : Window
         return tb;
     }
 
-    private void CommitTextEdit(System.Windows.Controls.TextBox tb)
+    private void CommitTextEdit(TextBox tb)
     {
         bool wasTracked = ReferenceEquals(_editingTextBox, tb);
         bool wasNew = wasTracked && _editingTextBoxIsNew;
@@ -1404,6 +2153,7 @@ public partial class EditorWindow : Window
         }
 
         tb.IsReadOnly = true;
+        tb.Focusable = false;
         tb.Cursor = System.Windows.Input.Cursors.SizeAll;
         tb.Background = Brushes.Transparent;
 
@@ -1422,6 +2172,7 @@ public partial class EditorWindow : Window
             {
                 RemoveAnnotationElement(tb);
             }
+            UpdateHistoryButtons();
             return;
         }
 
@@ -1444,7 +2195,10 @@ public partial class EditorWindow : Window
         }
 
         UpdateSelectionOutline();
+        UpdateHistoryButtons();
     }
+
+    // --- Serialization & Persistence ---
 
     private static string ColorToHex(Color c) => $"#{c.A:X2}{c.R:X2}{c.G:X2}{c.B:X2}";
 
@@ -1498,7 +2252,7 @@ public partial class EditorWindow : Window
 
         foreach (UIElement child in AnnotationCanvas.Children)
         {
-            if (child == _selectionOutlineRect) continue;
+            if (child == _selectionCornersControl) continue;
             if (child is not FrameworkElement fe || fe.Tag is not AnnotationItemDto dto) continue;
 
             if (fe is Line l)
@@ -1522,7 +2276,6 @@ public partial class EditorWindow : Window
             }
             else if (dto.Tool == AnnotationToolType.Blur)
             {
-                // Preserve exact logical rect (dto.Left/Top/Width/Height) rather than clipped visual bounds
                 dto.Left = FiniteOrZero(dto.Left);
                 dto.Top = FiniteOrZero(dto.Top);
                 dto.Width = FiniteOrZero(dto.Width);
@@ -1536,7 +2289,7 @@ public partial class EditorWindow : Window
                 dto.Left = FiniteOrZero(Canvas.GetLeft(fe));
                 dto.Top = FiniteOrZero(Canvas.GetTop(fe));
 
-                if (fe is System.Windows.Controls.TextBox tb)
+                if (fe is TextBox tb)
                 {
                     if (string.IsNullOrWhiteSpace(tb.Text)) continue;
                     dto.Text = tb.Text;
@@ -1571,7 +2324,6 @@ public partial class EditorWindow : Window
                 }
             }
 
-            // Ensure Blurs loaded before Redacts respect every Redact mark
             RefreshAllBlurElements();
         }
         catch (Exception ex)
@@ -1702,12 +2454,11 @@ public partial class EditorWindow : Window
 
         try
         {
-            // Commit any focused text box first
             if (_editingTextBox is not null && AnnotationCanvas.Children.Contains(_editingTextBox))
             {
                 CommitTextEdit(_editingTextBox);
             }
-            else if (Keyboard.FocusedElement is System.Windows.Controls.TextBox focusedTb &&
+            else if (Keyboard.FocusedElement is TextBox focusedTb &&
                 AnnotationCanvas.Children.Contains(focusedTb))
             {
                 CommitTextEdit(focusedTb);
@@ -1716,7 +2467,6 @@ public partial class EditorWindow : Window
             var items = SerializeCanvasAnnotations();
             if (items.Count > 0)
             {
-                // Ensure every Blur reflects all active Redact marks right before rendering/saving
                 RefreshAllBlurElements();
 
                 if (_hasCroppedChanges)
@@ -1763,7 +2513,6 @@ public partial class EditorWindow : Window
         LastSaveError = message;
         SaveErrorText.Text = message;
         SaveErrorBanner.Visibility = Visibility.Visible;
-        StatusText.Text = message;
     }
 
     private void ClearSaveError()
@@ -1775,33 +2524,36 @@ public partial class EditorWindow : Window
 
     private void EnsureVisibleForSaveError()
     {
-        if (!IsVisible)
-        {
-            Show();
-        }
-        if (WindowState == WindowState.Minimized)
-        {
-            WindowState = WindowState.Normal;
-        }
+        if (!IsVisible) Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
     }
 
     private void DismissSaveError_Click(object sender, RoutedEventArgs e) => ClearSaveError();
 
+    private void ShowToast(string message)
+    {
+        ToastText.Text = message;
+        ToastBanner.Visibility = Visibility.Visible;
+        _toastTimer.Stop();
+        _toastTimer.Start();
+    }
+
+    // --- Selection Corners (Reusable CornerBracketOverlay) ---
+
     private void SelectElement(UIElement? el)
     {
         _selectedElement = el;
-        DeleteSelectedBtn.IsEnabled = el is not null;
         UpdateSelectionOutline();
-        UpdateHideControlsUi();
+        UpdateOptionsRowUi();
     }
 
     private void UpdateSelectionOutline()
     {
-        if (_selectionOutlineRect is not null)
+        if (_selectionCornersControl is not null)
         {
-            AnnotationCanvas.Children.Remove(_selectionOutlineRect);
-            _selectionOutlineRect = null;
+            AnnotationCanvas.Children.Remove(_selectionCornersControl);
+            _selectionCornersControl = null;
         }
 
         if (_selectedElement is null || !AnnotationCanvas.Children.Contains(_selectedElement))
@@ -1815,22 +2567,22 @@ public partial class EditorWindow : Window
         var topLeft = _selectedElement.TransformToVisual(AnnotationCanvas).Transform(bounds.TopLeft);
         var bottomRight = _selectedElement.TransformToVisual(AnnotationCanvas).Transform(bounds.BottomRight);
         var rect = new Rect(topLeft, bottomRight);
-        rect.Inflate(4, 4);
+        rect.Inflate(6, 6);
 
-        _selectionOutlineRect = new Rectangle
+        _selectionCornersControl = new ContentControl
         {
-            Width = Math.Max(4, rect.Width),
-            Height = Math.Max(4, rect.Height),
-            StrokeThickness = 1.5,
-            StrokeDashArray = new DoubleCollection { 4, 3 },
-            Fill = Brushes.Transparent,
-            IsHitTestVisible = false
+            Template = (ControlTemplate)FindResource("CornerBracketOverlay"),
+            Width = Math.Max(22, rect.Width),
+            Height = Math.Max(22, rect.Height),
+            IsHitTestVisible = false,
+            Focusable = false
         };
-        _selectionOutlineRect.SetResourceReference(Shape.StrokeProperty, "AccentBrush");
-        Canvas.SetLeft(_selectionOutlineRect, rect.Left);
-        Canvas.SetTop(_selectionOutlineRect, rect.Top);
-        AnnotationCanvas.Children.Add(_selectionOutlineRect);
+        Canvas.SetLeft(_selectionCornersControl, rect.Left);
+        Canvas.SetTop(_selectionCornersControl, rect.Top);
+        AnnotationCanvas.Children.Add(_selectionCornersControl);
     }
+
+    // --- Mark Styling & Deletion ---
 
     private void ApplyColorToElement(UIElement el, string hex, Color color)
     {
@@ -1856,8 +2608,9 @@ public partial class EditorWindow : Window
                     shape.Fill = brush;
                 }
                 break;
-            case System.Windows.Controls.TextBox tb:
+            case TextBox tb:
                 tb.Foreground = brush;
+                tb.CaretBrush = brush;
                 break;
         }
     }
@@ -1921,6 +2674,7 @@ public partial class EditorWindow : Window
         {
             PersistCurrentImageState();
         }
+        UpdateHistoryButtons();
     }
 
     private void DeleteSelectedAnnotation_Click(object sender, RoutedEventArgs e) => DeleteSelectedAnnotation();
@@ -1958,7 +2712,7 @@ public partial class EditorWindow : Window
         var hit = VisualTreeHelper.HitTest(AnnotationCanvas, pt)?.VisualHit;
         while (hit is not null && hit != AnnotationCanvas)
         {
-            if (hit is UIElement el && el != _selectionOutlineRect && AnnotationCanvas.Children.Contains(el))
+            if (hit is UIElement el && el != _selectionCornersControl && AnnotationCanvas.Children.Contains(el))
             {
                 return el;
             }
@@ -2046,13 +2800,15 @@ public partial class EditorWindow : Window
         }
     }
 
+    // --- Undo / Redo History ---
+
     private static bool IsHideElement(UIElement el)
         => el is FrameworkElement fe && fe.Tag is AnnotationItemDto dto && dto.Tool == AnnotationToolType.Blur;
 
     private int GetAnnotationCount()
     {
         int count = AnnotationCanvas.Children.Count;
-        if (_selectionOutlineRect is not null && AnnotationCanvas.Children.Contains(_selectionOutlineRect))
+        if (_selectionCornersControl is not null && AnnotationCanvas.Children.Contains(_selectionCornersControl))
         {
             count--;
         }
@@ -2064,7 +2820,7 @@ public partial class EditorWindow : Window
         int idx = 0;
         foreach (UIElement child in AnnotationCanvas.Children)
         {
-            if (child == _selectionOutlineRect) continue;
+            if (child == _selectionCornersControl) continue;
             if (ReferenceEquals(child, el)) return idx;
             idx++;
         }
@@ -2076,7 +2832,7 @@ public partial class EditorWindow : Window
         var list = new List<UIElement>();
         foreach (UIElement child in AnnotationCanvas.Children)
         {
-            if (child == _selectionOutlineRect) continue;
+            if (child == _selectionCornersControl) continue;
             list.Add(child);
         }
         return list;
@@ -2102,6 +2858,7 @@ public partial class EditorWindow : Window
             }
         }
         UpdateSelectionOutline();
+        UpdateHistoryButtons();
     }
 
     private void RemoveAnnotationElement(UIElement el)
@@ -2123,6 +2880,7 @@ public partial class EditorWindow : Window
         {
             RefreshBlursOverlapping(removedBounds);
         }
+        UpdateHistoryButtons();
     }
 
     private MarkStyleSnapshot? CaptureStyleSnapshot(UIElement el)
@@ -2154,7 +2912,7 @@ public partial class EditorWindow : Window
                 RefreshBlursOverlapping(GetHidePixelBounds(hideDto));
             }
             UpdateSelectionOutline();
-            UpdateHideControlsUi();
+            UpdateOptionsRowUi();
             return;
         }
 
@@ -2163,18 +2921,19 @@ public partial class EditorWindow : Window
         ApplyFillToElement(el, snap.IsFilled);
         ApplyStrokeWidthToElement(el, snap.StrokeWidth);
 
-        if (el is System.Windows.Controls.TextBox tb && tb.Tag is AnnotationItemDto dto)
+        if (el is TextBox tb && tb.Tag is AnnotationItemDto dto)
         {
             tb.FontSize = snap.FontSize;
             dto.FontSize = snap.FontSize;
         }
 
         UpdateSelectionOutline();
+        UpdateOptionsRowUi();
     }
 
     private void ApplyTextFromHistory(UIElement el, string text)
     {
-        if (el is System.Windows.Controls.TextBox tb)
+        if (el is TextBox tb)
         {
             tb.Text = text;
             if (tb.Tag is AnnotationItemDto dto) dto.Text = text;
@@ -2223,6 +2982,7 @@ public partial class EditorWindow : Window
     {
         if (UndoBtn is not null) UndoBtn.IsEnabled = _history.CanUndo;
         if (RedoBtn is not null) RedoBtn.IsEnabled = _history.CanRedo;
+        if (ClearBtn is not null) ClearBtn.IsEnabled = GetAnnotationCount() > 0;
     }
 
     private void ClearAnnotationCanvas()
@@ -2235,8 +2995,9 @@ public partial class EditorWindow : Window
         _sliderGestureBefore = null;
         AnnotationCanvas.Children.Clear();
         _history.Clear();
-        _selectionOutlineRect = null;
+        _selectionCornersControl = null;
         SelectElement(null);
+        UpdateHistoryButtons();
     }
 
     private void Undo_Click(object sender, RoutedEventArgs e)
@@ -2250,6 +3011,7 @@ public partial class EditorWindow : Window
         {
             PersistCurrentImageState();
         }
+        UpdateHistoryButtons();
     }
 
     private void Redo_Click(object sender, RoutedEventArgs e)
@@ -2263,6 +3025,7 @@ public partial class EditorWindow : Window
         {
             PersistCurrentImageState();
         }
+        UpdateHistoryButtons();
     }
 
     private void ClearAnnotations_Click(object sender, RoutedEventArgs e)
@@ -2289,9 +3052,10 @@ public partial class EditorWindow : Window
         {
             PersistCurrentImageState();
         }
+        UpdateHistoryButtons();
     }
 
-    // --- Interactive Crop ---
+    // --- Interactive Crop (options integrated into options row; keeps 8 handles, Enter, Esc) ---
 
     private void ToolCrop_Click(object sender, RoutedEventArgs e)
     {
@@ -2320,22 +3084,16 @@ public partial class EditorWindow : Window
         }
         SelectElement(null);
 
-        ToolSelect.IsChecked = false;
-        ToolArrow.IsChecked = false;
-        ToolRectangle.IsChecked = false;
-        ToolEllipse.IsChecked = false;
-        ToolLine.IsChecked = false;
-        ToolPen.IsChecked = false;
-        ToolHighlighter.IsChecked = false;
-        ToolText.IsChecked = false;
-        ToolBlur.IsChecked = false;
-        ToolCrop.IsChecked = true;
+        foreach (var btn in _toolButtons)
+        {
+            btn.IsChecked = btn == ToolCrop;
+        }
 
         _cropRect = new Rect(0, 0, _loadedBitmap.PixelWidth, _loadedBitmap.PixelHeight);
         CropOverlayCanvas.Width = _loadedBitmap.PixelWidth;
         CropOverlayCanvas.Height = _loadedBitmap.PixelHeight;
         CropOverlayCanvas.Visibility = Visibility.Visible;
-        CropActionBar.Visibility = Visibility.Visible;
+        UpdateOptionsRowUi();
         RenderCropOverlay();
     }
 
@@ -2346,12 +3104,15 @@ public partial class EditorWindow : Window
         if (CropOverlayCanvas.IsMouseCaptured) CropOverlayCanvas.ReleaseMouseCapture();
         CropOverlayCanvas.Visibility = Visibility.Collapsed;
         CropOverlayCanvas.Children.Clear();
-        CropActionBar.Visibility = Visibility.Collapsed;
         ToolCrop.IsChecked = false;
 
         if (restoreActiveTool)
         {
             SetActiveTool(_activeTool);
+        }
+        else
+        {
+            UpdateOptionsRowUi();
         }
     }
 
@@ -2369,12 +3130,12 @@ public partial class EditorWindow : Window
         CropOverlayCanvas.Children.Add(new System.Windows.Shapes.Path
         {
             Data = maskGeo,
-            Fill = new SolidColorBrush(Color.FromArgb(150, 2, 6, 23)),
+            Fill = new SolidColorBrush(Color.FromArgb(158, 10, 13, 20)),
             IsHitTestVisible = false
         });
 
         double zoom = Math.Max(0.1, CanvasZoomTransform.ScaleX);
-        double borderThickness = Math.Clamp(2.0 / zoom, 1.0, 8.0);
+        double borderThickness = Math.Clamp(1.5 / zoom, 1.0, 6.0);
         var borderRect = new Rectangle
         {
             Width = _cropRect.Width,
@@ -2403,7 +3164,7 @@ public partial class EditorWindow : Window
 
         int w = Math.Max(1, (int)Math.Round(_cropRect.Width));
         int h = Math.Max(1, (int)Math.Round(_cropRect.Height));
-        CropDimensionsText.Text = $"Crop: {w} × {h} px";
+        CropDimensionsText.Text = $"{w} × {h}";
     }
 
     private void AddCropHandle(CropDragHandle handle, double left, double top, double size, double stroke, System.Windows.Input.Cursor cursor)
@@ -2516,7 +3277,6 @@ public partial class EditorWindow : Window
     }
 
     private void ApplyCrop_Click(object sender, RoutedEventArgs e) => ApplyCrop();
-
     private void CancelCrop_Click(object sender, RoutedEventArgs e) => ExitCropMode();
 
     private void ApplyCrop()
@@ -2570,12 +3330,11 @@ public partial class EditorWindow : Window
         AnnotationSurface.InvalidateArrange();
         (AnnotationSurface.Parent as UIElement)?.InvalidateMeasure();
 
-        // First shift all annotations (including Redacts), then refresh Hide visuals so Blurs see shifted Redacts
         if (shiftX != 0 || shiftY != 0)
         {
             foreach (UIElement child in AnnotationCanvas.Children)
             {
-                if (child == _selectionOutlineRect) continue;
+                if (child == _selectionCornersControl) continue;
                 MoveAnnotationElement(child, shiftX, shiftY);
             }
         }
@@ -2592,11 +3351,11 @@ public partial class EditorWindow : Window
         }
 
         UpdateSelectionOutline();
-        if (!string.IsNullOrWhiteSpace(_currentFilePath))
+        ZoomDimsText.Text = $"{_loadedBitmap.PixelWidth} × {_loadedBitmap.PixelHeight}";
+        if (_isZoomFitted)
         {
-            StatusText.Text = $"{System.IO.Path.GetFileName(_currentFilePath)}  •  {_loadedBitmap.PixelWidth} × {_loadedBitmap.PixelHeight} px";
+            Dispatcher.InvokeAsync(ZoomToFit, DispatcherPriority.Loaded);
         }
-        Dispatcher.InvokeAsync(ZoomToFit, DispatcherPriority.Loaded);
     }
 
     // --- Export / Clipboard / Explorer ---
@@ -2609,10 +3368,11 @@ public partial class EditorWindow : Window
         int h = _loadedBitmap.PixelHeight;
         if (w <= 0 || h <= 0) return null;
 
-        bool hadSelectionOutline = _selectionOutlineRect is not null && AnnotationCanvas.Children.Contains(_selectionOutlineRect);
-        if (hadSelectionOutline)
+        bool hadSelectionCorners = _selectionCornersControl is not null &&
+                                   AnnotationCanvas.Children.Contains(_selectionCornersControl);
+        if (hadSelectionCorners)
         {
-            _selectionOutlineRect!.Visibility = Visibility.Collapsed;
+            _selectionCornersControl!.Visibility = Visibility.Collapsed;
         }
 
         bool hadCropOverlay = CropOverlayCanvas.Visibility == Visibility.Visible;
@@ -2623,7 +3383,6 @@ public partial class EditorWindow : Window
 
         try
         {
-            // Render at exact 1:1 image resolution regardless of viewer zoom
             var originalTransform = AnnotationSurface.LayoutTransform;
             AnnotationSurface.LayoutTransform = Transform.Identity;
             AnnotationSurface.Measure(new Size(w, h));
@@ -2643,9 +3402,9 @@ public partial class EditorWindow : Window
         }
         finally
         {
-            if (hadSelectionOutline)
+            if (hadSelectionCorners)
             {
-                _selectionOutlineRect!.Visibility = Visibility.Visible;
+                _selectionCornersControl!.Visibility = Visibility.Visible;
             }
             if (hadCropOverlay)
             {
@@ -2654,14 +3413,23 @@ public partial class EditorWindow : Window
         }
     }
 
-    private void CopyCurrentImageToClipboard()
+    private void CopyPrimaryMedia()
     {
+        if (_currentKind == MediaKind.Video)
+        {
+            if (string.IsNullOrWhiteSpace(_currentFilePath) || !File.Exists(_currentFilePath)) return;
+            var list = new System.Collections.Specialized.StringCollection { _currentFilePath };
+            Clipboard.SetFileDropList(list);
+            ShowToast("Video copied");
+            return;
+        }
+
         if (_currentKind != MediaKind.Image) return;
         var rtb = RenderAnnotatedBitmap();
         if (rtb is null) return;
 
         Clipboard.SetImage(rtb);
-        StatusText.Text = $"Copied annotated image to clipboard ({_currentFilePath})";
+        ShowToast(GetAnnotationCount() > 0 ? "Copied with your marks" : "Copied image");
     }
 
     private void SaveCurrentImage()
@@ -2670,16 +3438,31 @@ public partial class EditorWindow : Window
         if (PersistCurrentImageState())
         {
             RefreshCarousel();
-            StatusText.Text = $"Saved changes to {System.IO.Path.GetFileName(_currentFilePath)}";
+            ShowToast("Saved");
         }
     }
 
-    private void CopyImage_Click(object sender, RoutedEventArgs e) => CopyCurrentImageToClipboard();
-
+    private void CopyPrimary_Click(object sender, RoutedEventArgs e) => CopyPrimaryMedia();
     private void SaveImage_Click(object sender, RoutedEventArgs e) => SaveCurrentImage();
 
     private void SaveAs_Click(object sender, RoutedEventArgs e)
     {
+        if (_currentKind == MediaKind.Video && !string.IsNullOrWhiteSpace(_currentFilePath) && File.Exists(_currentFilePath))
+        {
+            var vidDlg = new Microsoft.Win32.SaveFileDialog
+            {
+                InitialDirectory = _storage.ScreenshotsDirectory,
+                FileName = System.IO.Path.GetFileName(_currentFilePath),
+                Filter = "MP4 Video (*.mp4)|*.mp4|All Files (*.*)|*.*"
+            };
+            if (vidDlg.ShowDialog() == true)
+            {
+                File.Copy(_currentFilePath, vidDlg.FileName, overwrite: true);
+                ShowToast("Copy saved");
+            }
+            return;
+        }
+
         if (_currentKind != MediaKind.Image) return;
         var rtb = RenderAnnotatedBitmap();
         if (rtb is null) return;
@@ -2687,13 +3470,14 @@ public partial class EditorWindow : Window
         var dlg = new Microsoft.Win32.SaveFileDialog
         {
             InitialDirectory = _storage.ScreenshotsDirectory,
-            FileName = System.IO.Path.GetFileNameWithoutExtension(_currentFilePath ?? "capture") + "_edited.png",
+            FileName = System.IO.Path.GetFileNameWithoutExtension(_currentFilePath ?? "capture") + "_copy.png",
             Filter = "PNG Image (*.png)|*.png"
         };
 
         if (dlg.ShowDialog() == true)
         {
             ImageHelpers.SaveBitmapSourceAsPng(rtb, dlg.FileName);
+            ShowToast("Copy saved");
             LoadFile(dlg.FileName);
         }
     }
@@ -2750,6 +3534,7 @@ public partial class EditorWindow : Window
         }
 
         try { File.Delete(targetPath); } catch { }
+        _thumbnailCache.InvalidatePath(targetPath);
         _annotations.DeleteSidecarFiles(targetPath);
         _settings.RemoveRecentFile(targetPath);
 
@@ -2765,7 +3550,9 @@ public partial class EditorWindow : Window
                 ImageScrollViewer.Visibility = Visibility.Collapsed;
                 VideoPlayerPanel.Visibility = Visibility.Collapsed;
                 EmptyStatePanel.Visibility = Visibility.Visible;
-                Title = "SnipSlate — Capture & Editor";
+                TitleFileNameText.Text = string.Empty;
+                Title = "SnipSlate";
+                UpdateOptionsRowUi();
                 RefreshCarousel();
             }
         }
@@ -2777,15 +3564,24 @@ public partial class EditorWindow : Window
 
     // --- Zoom ---
 
-    private void SetZoom(double scale)
+    private void SetZoom(double scale, bool isFitted)
     {
+        _isZoomFitted = isFitted;
         scale = Math.Clamp(scale, 0.1, 6.0);
         CanvasZoomTransform.ScaleX = scale;
         CanvasZoomTransform.ScaleY = scale;
-        ZoomLabel.Text = $"{(int)Math.Round(scale * 100)}%";
+        ZoomPercentBtn.Content = $"{(int)Math.Round(scale * 100)}%";
         if (_isCropMode)
         {
             RenderCropOverlay();
+        }
+    }
+
+    private void ImageScrollViewer_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (_isZoomFitted && _loadedBitmap is not null && _currentKind == MediaKind.Image)
+        {
+            ZoomToFit();
         }
     }
 
@@ -2800,7 +3596,7 @@ public partial class EditorWindow : Window
         double newScale = e.Delta > 0 ? oldScale * 1.15 : oldScale / 1.15;
         var mouseInViewport = e.GetPosition(ImageScrollViewer);
 
-        SetZoom(newScale);
+        SetZoom(newScale, isFitted: false);
         double actualNewScale = CanvasZoomTransform.ScaleX;
         double factor = actualNewScale / oldScale;
 
@@ -2817,13 +3613,13 @@ public partial class EditorWindow : Window
         double availW = Math.Max(100, ImageScrollViewer.ViewportWidth - 48);
         double availH = Math.Max(100, ImageScrollViewer.ViewportHeight - 48);
         double fit = Math.Min(1.0, Math.Min(availW / _loadedBitmap.PixelWidth, availH / _loadedBitmap.PixelHeight));
-        SetZoom(fit);
+        SetZoom(fit, isFitted: true);
     }
 
     private void ZoomFit_Click(object sender, RoutedEventArgs e) => ZoomToFit();
-    private void ZoomReset_Click(object sender, RoutedEventArgs e) => SetZoom(1.0);
-    private void ZoomIn_Click(object sender, RoutedEventArgs e) => SetZoom(CanvasZoomTransform.ScaleX + 0.15);
-    private void ZoomOut_Click(object sender, RoutedEventArgs e) => SetZoom(CanvasZoomTransform.ScaleX - 0.15);
+    private void ZoomReset_Click(object sender, RoutedEventArgs e) => SetZoom(1.0, isFitted: false);
+    private void ZoomIn_Click(object sender, RoutedEventArgs e) => SetZoom(CanvasZoomTransform.ScaleX * 1.2, isFitted: false);
+    private void ZoomOut_Click(object sender, RoutedEventArgs e) => SetZoom(CanvasZoomTransform.ScaleX / 1.2, isFitted: false);
 
     // --- Video Playback ---
 
@@ -2835,7 +3631,7 @@ public partial class EditorWindow : Window
         VideoPlayerElement.Source = null;
         VideoPlayPauseBtn.Content = "Play";
         VideoSeekSlider.Value = 0;
-        VideoTimeText.Text = "00:00 / 00:00";
+        VideoTimeText.Text = "0:00 / 0:00";
     }
 
     private void VideoPlayPause_Click(object sender, RoutedEventArgs e)
@@ -2855,19 +3651,13 @@ public partial class EditorWindow : Window
         }
     }
 
-    private void VideoStop_Click(object sender, RoutedEventArgs e)
-    {
-        VideoPlayerElement.Stop();
-        _isVideoPlaying = false;
-        VideoPlayPauseBtn.Content = "Play";
-        VideoSeekSlider.Value = 0;
-    }
-
     private void VideoPlayer_MediaOpened(object sender, RoutedEventArgs e)
     {
         if (VideoPlayerElement.NaturalDuration.HasTimeSpan)
         {
-            VideoSeekSlider.Maximum = VideoPlayerElement.NaturalDuration.TimeSpan.TotalSeconds;
+            var dur = VideoPlayerElement.NaturalDuration.TimeSpan;
+            VideoSeekSlider.Maximum = dur.TotalSeconds;
+            VideoTimeText.Text = $"0:00 / {FormatClock(dur)}";
         }
     }
 
@@ -2884,7 +3674,16 @@ public partial class EditorWindow : Window
         var pos = VideoPlayerElement.Position;
         var dur = VideoPlayerElement.NaturalDuration.TimeSpan;
         VideoSeekSlider.Value = pos.TotalSeconds;
-        VideoTimeText.Text = $"{pos:mm\\:ss} / {dur:mm\\:ss}";
+        VideoTimeText.Text = $"{FormatClock(pos)} / {FormatClock(dur)}";
+    }
+
+    private static string FormatClock(TimeSpan ts)
+    {
+        int totalSec = Math.Max(0, (int)Math.Floor(ts.TotalSeconds));
+        int hrs = totalSec / 3600;
+        int mins = (totalSec % 3600) / 60;
+        int secs = totalSec % 60;
+        return hrs > 0 ? $"{hrs}:{mins:D2}:{secs:D2}" : $"{mins}:{secs:D2}";
     }
 
     private void VideoSeek_DragStart(object sender, MouseButtonEventArgs e) => _isDraggingSeek = true;
@@ -2922,9 +3721,9 @@ public partial class EditorWindow : Window
         var path = GetCarouselPathFromMenuItem(sender);
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return;
 
-        if (string.Equals(path, _currentFilePath, StringComparison.OrdinalIgnoreCase) && _currentKind == MediaKind.Image)
+        if (string.Equals(path, _currentFilePath, StringComparison.OrdinalIgnoreCase))
         {
-            CopyCurrentImageToClipboard();
+            CopyPrimaryMedia();
             return;
         }
 
@@ -2933,13 +3732,13 @@ public partial class EditorWindow : Window
         {
             var bmp = ImageHelpers.LoadBitmapImageUnlocked(path);
             Clipboard.SetImage(bmp);
-            StatusText.Text = $"Copied {item.FileName} to clipboard";
+            ShowToast("Copied image");
         }
         else
         {
             var list = new System.Collections.Specialized.StringCollection { path };
             Clipboard.SetFileDropList(list);
-            StatusText.Text = $"Copied file {System.IO.Path.GetFileName(path)} to clipboard";
+            ShowToast("Video copied");
         }
     }
 
@@ -2967,7 +3766,7 @@ public partial class EditorWindow : Window
         if (dlg.ShowDialog() == true)
         {
             File.Copy(path, dlg.FileName, overwrite: true);
-            StatusText.Text = $"Saved copy to {dlg.FileName}";
+            ShowToast("Copy saved");
         }
     }
 
@@ -2994,16 +3793,6 @@ public partial class EditorWindow : Window
         }
     }
 
-    private void OpenScreenshotsFolder_Click(object sender, RoutedEventArgs e)
-    {
-        if (!PersistCurrentImageState())
-        {
-            EnsureVisibleForSaveError();
-            return;
-        }
-        _storage.OpenScreenshotsFolderInExplorer();
-    }
-
     private void OpenLibrary_Click(object sender, RoutedEventArgs e)
     {
         if (!PersistCurrentImageState())
@@ -3023,8 +3812,13 @@ public partial class EditorWindow : Window
     }
 
     private void NewPhotoBtn_Click(object sender, RoutedEventArgs e) => _triggerPhotoCapture();
-
     private void NewVideoBtn_Click(object sender, RoutedEventArgs e) => _triggerVideoCapture();
-
     private void SettingsBtn_Click(object sender, RoutedEventArgs e) => _openSettingsAction();
+
+    public void Dispose()
+    {
+        _thumbLoadCts?.Cancel();
+        _thumbLoadCts?.Dispose();
+        _thumbnailCache.Dispose();
+    }
 }

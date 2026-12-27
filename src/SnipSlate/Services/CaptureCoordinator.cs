@@ -375,6 +375,7 @@ public sealed class CaptureCoordinator : IDisposable
         {
             _editorWindow?.PersistCurrentImageState();
         }
+        _editorWindow?.Dispose();
         _hotkeys.Dispose();
     }
 }

@@ -17,6 +17,7 @@ public class MediaItem
     public required MediaKind Kind { get; init; }
     public required DateTime CreationTimeUtc { get; init; }
     public required DateTime LastWriteTime { get; init; }
+    public DateTime LastWriteTimeUtc { get; init; }
     public long FileSizeBytes { get; init; }
 }
 
@@ -144,6 +145,7 @@ public class CaptureStorageService
                 Kind = kind,
                 CreationTimeUtc = info.CreationTimeUtc,
                 LastWriteTime = info.LastWriteTime,
+                LastWriteTimeUtc = info.LastWriteTimeUtc,
                 FileSizeBytes = info.Length
             };
         }
