@@ -334,6 +334,74 @@ public sealed class Stage2EditorTests : IDisposable
         });
     }
 
+    [Fact]
+    public void SmallWindows_Below1040WideAnd600High_HidesWideControlsAndShrinksToolButtonsAcrossAllLayouts()
+    {
+        string imgPath = Path.Combine(_screenshotsDir, "img_small.png");
+
+        StaTestHost.Run(() =>
+        {
+            SaveSolidPng(imgPath, 400, 240, Colors.White);
+            var settings = new SettingsService(_settingsPath);
+            settings.Current.ScreenshotsDirectory = _screenshotsDir;
+            settings.Save();
+            var storage = new CaptureStorageService(settings);
+            var persistence = new AnnotationPersistenceService(_tempDir);
+
+            using var editor = new EditorWindow(settings, storage, () => { }, () => { }, () => { }, persistence)
+            {
+                ShowActivated = false,
+                WindowStartupLocation = WindowStartupLocation.Manual,
+                Left = -2000,
+                Top = -2000,
+                Width = 1280,
+                Height = 800
+            };
+
+            try
+            {
+                editor.Show();
+                editor.LoadFile(imgPath);
+                PumpDispatcher();
+
+                Assert.Equal(860, editor.MinWidth);
+                Assert.Equal(560, editor.MinHeight);
+
+                // Wide window (1280 x 800)
+                editor.ApplyResponsiveForTesting(1280, 800);
+                Assert.True(editor.WideControlsVisibleForTesting);
+                Assert.Equal(44, editor.ToolButtonHeightForTesting);
+                Assert.Equal(56, editor.ToolButtonWidthForTesting);
+
+                // Minimum size (860 x 560) across all 4 layouts
+                var combos = new[]
+                {
+                    (Top: false, Side: true),
+                    (Top: true, Side: true),
+                    (Top: false, Side: false),
+                    (Top: true, Side: false)
+                };
+
+                foreach (var (top, side) in combos)
+                {
+                    editor.SetLayoutForTesting(top, side);
+                    editor.Width = 860;
+                    editor.Height = 560;
+                    editor.ApplyResponsiveForTesting(860, 560);
+                    PumpDispatcher();
+
+                    Assert.True(editor.WideControlsCollapsedForTesting);
+                    Assert.Equal(40, editor.ToolButtonHeightForTesting);
+                    Assert.Equal(top ? 48 : 56, editor.ToolButtonWidthForTesting);
+                }
+            }
+            finally
+            {
+                editor.Hide();
+            }
+        });
+    }
+
     private static void PumpDispatcher()
     {
         var frame = new DispatcherFrame();

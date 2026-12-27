@@ -215,6 +215,27 @@ public partial class EditorWindow : Window, IDisposable
         _settings.Save();
         ApplyLayoutFromSettings();
     }
+    internal void ApplyResponsiveForTesting(double width, double height) => UpdateResponsiveLayout(width, height);
+    internal bool WideControlsVisibleForTesting =>
+        PhotoShortcutHint.Visibility == Visibility.Visible &&
+        VideoShortcutHint.Visibility == Visibility.Visible &&
+        ThicknessLabel.Visibility == Visibility.Visible &&
+        TextSizeLabel.Visibility == Visibility.Visible &&
+        BlurStrengthLabel.Visibility == Visibility.Visible &&
+        ThicknessSampleHost.Visibility == Visibility.Visible &&
+        ZoomDimsText.Visibility == Visibility.Visible &&
+        MoveToolsBtn.Visibility == Visibility.Visible;
+    internal bool WideControlsCollapsedForTesting =>
+        PhotoShortcutHint.Visibility == Visibility.Collapsed &&
+        VideoShortcutHint.Visibility == Visibility.Collapsed &&
+        ThicknessLabel.Visibility == Visibility.Collapsed &&
+        TextSizeLabel.Visibility == Visibility.Collapsed &&
+        BlurStrengthLabel.Visibility == Visibility.Collapsed &&
+        ThicknessSampleHost.Visibility == Visibility.Collapsed &&
+        ZoomDimsText.Visibility == Visibility.Collapsed &&
+        MoveToolsBtn.Visibility == Visibility.Collapsed;
+    internal double ToolButtonHeightForTesting => ToolArrow.Height;
+    internal double ToolButtonWidthForTesting => ToolArrow.Width;
     internal IReadOnlyList<UIElement> GetAnnotationsForTesting() => GetAnnotationList();
 
     internal TextBox CreateTextMarkForTesting(Point pos)
@@ -363,6 +384,7 @@ public partial class EditorWindow : Window, IDisposable
         SourceInitialized += EditorWindow_SourceInitialized;
         StateChanged += (_, _) => UpdateMaximizedChromeState();
         DpiChanged += (_, _) => UpdateMaximizedChromeState();
+        SizeChanged += (_, e) => UpdateResponsiveLayout(e.NewSize.Width, e.NewSize.Height);
         PreviewKeyDown += EditorWindow_PreviewKeyDown;
         Closing += EditorWindow_Closing;
         Closed += (_, _) =>
@@ -376,6 +398,7 @@ public partial class EditorWindow : Window, IDisposable
         Loaded += (_, _) =>
         {
             UpdateMaximizedChromeState();
+            UpdateResponsiveLayout(ActualWidth > 0 ? ActualWidth : Width, ActualHeight > 0 ? ActualHeight : Height);
             RefreshCarousel();
             var last = _settings.Current.LastOpenedFile;
             if (!string.IsNullOrWhiteSpace(last) && File.Exists(last))
@@ -875,13 +898,86 @@ public partial class EditorWindow : Window, IDisposable
             System.Windows.Automation.AutomationProperties.SetName(MoveToolsBtn, "Move tools to the top");
         }
 
+        UpdateResponsiveLayout(ActualWidth > 0 ? ActualWidth : Width, ActualHeight > 0 ? ActualHeight : Height);
+
         if (_isZoomFitted && _loadedBitmap is not null && _currentKind == MediaKind.Image)
         {
             Dispatcher.InvokeAsync(ZoomToFit, DispatcherPriority.Loaded);
         }
     }
 
-    private void UpdateToolButtonMargins(bool top)
+    private void UpdateResponsiveLayout(double width, double height)
+    {
+        if (PhotoShortcutHint is null || _toolButtons.Length == 0) return;
+
+        bool isNarrow = width < 1040.0;
+        bool isShort = height < 600.0;
+        bool top = _settings.Current.ToolbarOnTop;
+
+        Visibility wideVis = isNarrow ? Visibility.Collapsed : Visibility.Visible;
+        PhotoShortcutHint.Visibility = wideVis;
+        VideoShortcutHint.Visibility = wideVis;
+        ThicknessLabel.Visibility = wideVis;
+        TextSizeLabel.Visibility = wideVis;
+        BlurStrengthLabel.Visibility = wideVis;
+        ThicknessSampleHost.Visibility = wideVis;
+        HideHintText.Visibility = wideVis;
+        ZoomDimsText.Visibility = wideVis;
+        MoveToolsBtn.Visibility = wideVis;
+
+        double sliderWidth = isNarrow ? 72 : 120;
+        StrokeSlider.Width = sliderWidth;
+        FontSizeSlider.Width = sliderWidth;
+        BlurStrengthSlider.Width = sliderWidth;
+
+        OptionsRowBorder.Padding = isNarrow ? new Thickness(10, 0, 6, 0) : new Thickness(16, 0, 10, 0);
+        Thickness groupGap = isNarrow ? new Thickness(0, 0, 8, 0) : new Thickness(0, 0, 14, 0);
+        ColorOptionsGroup.Margin = groupGap;
+        ThicknessOptionsGroup.Margin = groupGap;
+        TextSizeOptionsGroup.Margin = groupGap;
+        FillOptionsGroup.Margin = groupGap;
+        HideOptionsPanel.Margin = groupGap;
+
+        double swatchSize = isNarrow ? 24 : 28;
+        Thickness swatchPad = isNarrow ? new Thickness(4) : new Thickness(5);
+        for (int i = 0; i < _colorSwatches.Length; i++)
+        {
+            var sw = _colorSwatches[i];
+            sw.Width = swatchSize;
+            sw.Height = swatchSize;
+            sw.Padding = swatchPad;
+            sw.Margin = i == _colorSwatches.Length - 1
+                ? new Thickness(0, 0, isNarrow ? 4 : 6, 0)
+                : new Thickness(0, 0, isNarrow ? 2 : 4, 0);
+        }
+
+        CustomColorBtn.Padding = isNarrow ? new Thickness(6, 0, 6, 0) : new Thickness(8, 0, 8, 0);
+        FillOutlineBtn.Padding = isNarrow ? new Thickness(8, 0, 8, 0) : new Thickness(11, 0, 11, 0);
+        FillFilledBtn.Padding = isNarrow ? new Thickness(8, 0, 8, 0) : new Thickness(11, 0, 11, 0);
+        DeleteSelectedBtn.Padding = isNarrow ? new Thickness(7, 0, 7, 0) : new Thickness(11, 0, 11, 0);
+        ClearBtn.Padding = isNarrow ? new Thickness(7, 0, 7, 0) : new Thickness(11, 0, 11, 0);
+
+        double toolH = isShort ? 40 : 44;
+        double toolW = (top && isNarrow) ? 48 : 56;
+        foreach (var btn in _toolButtons)
+        {
+            btn.Height = toolH;
+            btn.Width = toolW;
+        }
+
+        if (top)
+        {
+            ToolsRailBorder.Padding = isNarrow ? new Thickness(6, 4, 6, 4) : new Thickness(10, 4, 10, 4);
+        }
+        else
+        {
+            ToolsRailBorder.Padding = isShort ? new Thickness(8, 6, 8, 6) : new Thickness(8, 10, 8, 10);
+        }
+
+        UpdateToolButtonMargins(top, isNarrow, isShort);
+    }
+
+    private void UpdateToolButtonMargins(bool top, bool isNarrow = false, bool isShort = false)
     {
         for (int i = 0; i < _toolButtons.Length; i++)
         {
@@ -890,11 +986,13 @@ public partial class EditorWindow : Window, IDisposable
             bool isLast = i == _toolButtons.Length - 1;
             if (top)
             {
-                btn.Margin = isLast ? new Thickness(0) : new Thickness(0, 0, extraAfter ? 14 : 4, 0);
+                double gap = isNarrow ? (extraAfter ? 6 : 1) : (extraAfter ? 14 : 4);
+                btn.Margin = isLast ? new Thickness(0) : new Thickness(0, 0, gap, 0);
             }
             else
             {
-                btn.Margin = isLast ? new Thickness(0) : new Thickness(0, 0, 0, extraAfter ? 15 : 5);
+                double gap = isShort ? (extraAfter ? 9 : 3) : (extraAfter ? 15 : 5);
+                btn.Margin = isLast ? new Thickness(0) : new Thickness(0, 0, 0, gap);
             }
         }
     }
