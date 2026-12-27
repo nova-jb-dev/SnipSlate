@@ -104,6 +104,37 @@ public partial class App : Application
 
     private void ShutdownApp()
     {
+        if (_coordinator is not null)
+        {
+            while (!_coordinator.TryPersistCurrentImageState())
+            {
+                _coordinator.ShowEditor();
+                var detail = string.IsNullOrWhiteSpace(_coordinator.LastSaveError)
+                    ? string.Empty
+                    : $"\n\n{_coordinator.LastSaveError}";
+                var result = System.Windows.MessageBox.Show(
+                    $"SnipSlate could not save the current capture.{detail}\n\nChoose Yes to try again, No to exit without saving, or Cancel to stay open.",
+                    "SnipSlate — Save Failed",
+                    MessageBoxButton.YesNoCancel,
+                    MessageBoxImage.Warning);
+
+                if (result == MessageBoxResult.Yes)
+                {
+                    continue;
+                }
+                if (result == MessageBoxResult.Cancel)
+                {
+                    return;
+                }
+
+                // Exit without saving
+                _coordinator.SkipPersistOnDispose = true;
+                break;
+            }
+
+            _coordinator.SkipPersistOnDispose = true;
+        }
+
         if (_trayIcon is not null)
         {
             _trayIcon.Visible = false;

@@ -32,10 +32,22 @@ public sealed class CaptureCoordinator : IDisposable
 
     public SettingsService Settings => _settings;
     public CaptureStorageService Storage => _storage;
+    public string? LastSaveError => _editorWindow?.LastSaveError;
+    public bool SkipPersistOnDispose { get; set; }
+
+    public bool TryPersistCurrentImageState()
+    {
+        if (_editorWindow is null) return true;
+        return _editorWindow.PersistCurrentImageState();
+    }
 
     public void OpenScreenshotsFolder()
     {
-        _editorWindow?.PersistCurrentImageState();
+        if (!TryPersistCurrentImageState())
+        {
+            ShowEditor();
+            return;
+        }
         _storage.OpenScreenshotsFolderInExplorer();
     }
 
@@ -73,8 +85,6 @@ public sealed class CaptureCoordinator : IDisposable
 
     private async Task<List<HiddenWindowState>> HideAllAppWindowsForCaptureAsync()
     {
-        _editorWindow?.PersistCurrentImageState();
-
         var hidden = new List<HiddenWindowState>();
         var visibleWindows = System.Windows.Application.Current.Windows
             .OfType<Window>()
@@ -149,6 +159,12 @@ public sealed class CaptureCoordinator : IDisposable
         var hiddenWindows = new List<HiddenWindowState>();
         try
         {
+            if (!TryPersistCurrentImageState())
+            {
+                ShowEditor();
+                return;
+            }
+
             hiddenWindows = await HideAllAppWindowsForCaptureAsync();
 
             var overlay = new CaptureOverlayWindow(
@@ -238,6 +254,12 @@ public sealed class CaptureCoordinator : IDisposable
         var hiddenWindows = new List<HiddenWindowState>();
         try
         {
+            if (!TryPersistCurrentImageState())
+            {
+                ShowEditor();
+                return;
+            }
+
             var ffmpegPath = await EnsureFfmpegAvailableAsync();
             if (string.IsNullOrWhiteSpace(ffmpegPath))
             {
@@ -349,7 +371,10 @@ public sealed class CaptureCoordinator : IDisposable
 
     public void Dispose()
     {
-        _editorWindow?.PersistCurrentImageState();
+        if (!SkipPersistOnDispose)
+        {
+            _editorWindow?.PersistCurrentImageState();
+        }
         _hotkeys.Dispose();
     }
 }

@@ -50,7 +50,7 @@ public partial class EditorWindow : Window
 
     private readonly SettingsService _settings;
     private readonly CaptureStorageService _storage;
-    private readonly AnnotationPersistenceService _annotations = new();
+    private readonly AnnotationPersistenceService _annotations;
     private readonly Action _triggerPhotoCapture;
     private readonly Action _triggerVideoCapture;
     private readonly Action _openSettingsAction;
@@ -60,6 +60,11 @@ public partial class EditorWindow : Window
     private BitmapSource? _loadedBitmap;
     private byte[]? _loadedBitmapBgra32;
     private bool _hasCroppedChanges;
+    public string? LastSaveError { get; private set; }
+    internal string? CurrentFilePathForTesting => _currentFilePath;
+    internal bool HasCroppedChangesForTesting { get => _hasCroppedChanges; set => _hasCroppedChanges = value; }
+    internal bool IsSaveErrorVisibleForTesting => SaveErrorBanner.Visibility == Visibility.Visible;
+    internal int AnnotationCountForTesting => GetAnnotationCount();
 
     // Annotation state
     private AnnotationToolType _activeTool = AnnotationToolType.Arrow;
@@ -135,12 +140,14 @@ public partial class EditorWindow : Window
         CaptureStorageService storage,
         Action triggerPhotoCapture,
         Action triggerVideoCapture,
-        Action openSettingsAction)
+        Action openSettingsAction,
+        AnnotationPersistenceService? annotations = null)
     {
         InitializeComponent();
         SnipSlate.Native.Win32Native.EnableDarkTitleBar(this);
         _settings = settings;
         _storage = storage;
+        _annotations = annotations ?? new AnnotationPersistenceService();
         _triggerPhotoCapture = triggerPhotoCapture;
         _triggerVideoCapture = triggerVideoCapture;
         _openSettingsAction = openSettingsAction;
@@ -226,7 +233,11 @@ public partial class EditorWindow : Window
         var item = CaptureStorageService.CreateMediaItem(filePath);
         if (item is null) return;
 
-        PersistCurrentImageState();
+        if (!PersistCurrentImageState())
+        {
+            EnsureVisibleForSaveError();
+            return;
+        }
         if (_isCropMode) ExitCropMode(restoreActiveTool: false);
         _hasCroppedChanges = false;
         StopVideoPlayback();
@@ -390,12 +401,18 @@ public partial class EditorWindow : Window
     {
         // Hide to tray instead of exiting so global hotkeys stay alive
         e.Cancel = true;
-        PersistCurrentImageState();
+        if (!PersistCurrentImageState())
+        {
+            EnsureVisibleForSaveError();
+            return;
+        }
         if (_isCropMode) ExitCropMode(restoreActiveTool: false);
         _hasCroppedChanges = false;
         StopVideoPlayback();
         Hide();
     }
+
+    internal void HandleClosingForTesting(System.ComponentModel.CancelEventArgs e) => EditorWindow_Closing(this, e);
 
     // --- Tool Selection & Preferences ---
 
@@ -1657,6 +1674,7 @@ public partial class EditorWindow : Window
 
     private void ShowSaveError(string message)
     {
+        LastSaveError = message;
         SaveErrorText.Text = message;
         SaveErrorBanner.Visibility = Visibility.Visible;
         StatusText.Text = message;
@@ -1664,8 +1682,22 @@ public partial class EditorWindow : Window
 
     private void ClearSaveError()
     {
+        LastSaveError = null;
         SaveErrorBanner.Visibility = Visibility.Collapsed;
         SaveErrorText.Text = string.Empty;
+    }
+
+    private void EnsureVisibleForSaveError()
+    {
+        if (!IsVisible)
+        {
+            Show();
+        }
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = WindowState.Normal;
+        }
+        Activate();
     }
 
     private void DismissSaveError_Click(object sender, RoutedEventArgs e) => ClearSaveError();
@@ -2579,7 +2611,11 @@ public partial class EditorWindow : Window
 
     private void OpenInExplorer_Click(object sender, RoutedEventArgs e)
     {
-        PersistCurrentImageState();
+        if (!PersistCurrentImageState())
+        {
+            EnsureVisibleForSaveError();
+            return;
+        }
         if (!string.IsNullOrWhiteSpace(_currentFilePath))
         {
             _storage.OpenFileSelectedInExplorer(_currentFilePath);
@@ -2848,7 +2884,11 @@ public partial class EditorWindow : Window
 
     private void CarouselOpenInExplorer_Click(object sender, RoutedEventArgs e)
     {
-        PersistCurrentImageState();
+        if (!PersistCurrentImageState())
+        {
+            EnsureVisibleForSaveError();
+            return;
+        }
         var path = GetCarouselPathFromMenuItem(sender);
         if (!string.IsNullOrWhiteSpace(path))
         {
@@ -2867,13 +2907,21 @@ public partial class EditorWindow : Window
 
     private void OpenScreenshotsFolder_Click(object sender, RoutedEventArgs e)
     {
-        PersistCurrentImageState();
+        if (!PersistCurrentImageState())
+        {
+            EnsureVisibleForSaveError();
+            return;
+        }
         _storage.OpenScreenshotsFolderInExplorer();
     }
 
     private void OpenLibrary_Click(object sender, RoutedEventArgs e)
     {
-        PersistCurrentImageState();
+        if (!PersistCurrentImageState())
+        {
+            EnsureVisibleForSaveError();
+            return;
+        }
         var lib = new LibraryWindow(_storage) { Owner = this };
         if (lib.ShowDialog() == true && !string.IsNullOrWhiteSpace(lib.SelectedFilePath))
         {

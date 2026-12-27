@@ -21,6 +21,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="SnipSlate.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Resource Include="Assets\SnipSlate.ico" />
     <Resource Include="Assets\SnipSlate.png" />
   </ItemGroup>
