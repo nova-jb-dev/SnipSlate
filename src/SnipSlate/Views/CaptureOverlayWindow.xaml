@@ -106,7 +106,9 @@
                 MouseLeftButtonDown="OverlayCanvas_MouseLeftButtonDown"
                 MouseMove="OverlayCanvas_MouseMove"
                 MouseLeftButtonUp="OverlayCanvas_MouseLeftButtonUp"
-                MouseRightButtonDown="OverlayCanvas_MouseRightButtonDown">
+                MouseRightButtonDown="OverlayCanvas_MouseRightButtonDown"
+                MouseRightButtonUp="OverlayCanvas_MouseRightButtonUp"
+                ContextMenuOpening="OverlayCanvas_ContextMenuOpening">
 
             <!-- Hover window highlight (for right-click snapping preview) -->
             <Rectangle x:Name="HoverWindowRect"

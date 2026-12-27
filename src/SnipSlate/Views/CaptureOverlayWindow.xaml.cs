@@ -2,7 +2,9 @@ using System.Drawing;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 using SnipSlate.Helpers;
 using SnipSlate.Models;
 using SnipSlate.Native;
@@ -24,8 +26,12 @@ public enum OverlayOutcome
 
 public partial class CaptureOverlayWindow : Window
 {
+    private const int WM_CONTEXTMENU = 0x007B;
+
     private static readonly SolidColorBrush AimDimBrush = new(System.Windows.Media.Color.FromArgb(0x80, 0x0A, 0x0D, 0x14));
     private static readonly SolidColorBrush SelectedDimBrush = new(System.Windows.Media.Color.FromArgb(0xA8, 0x0A, 0x0D, 0x14));
+
+    private HwndSource? _hwndSource;
 
     private readonly CaptureMode _mode;
     private readonly string _fullScreenKeyName;
@@ -35,6 +41,7 @@ public partial class CaptureOverlayWindow : Window
     private readonly List<WindowRectInfo> _visibleWindows;
 
     private bool _isDragging;
+    private bool _isRightClicking;
     private bool _hasSelection;
     private Point _dragStartDip;
     private Rect _selectionDip;
@@ -81,9 +88,32 @@ public partial class CaptureOverlayWindow : Window
 
         ConfigurePrimaryActionForMode();
 
+        SourceInitialized += (_, _) =>
+        {
+            _hwndSource = PresentationSource.FromVisual(this) as HwndSource;
+            _hwndSource?.AddHook(WndProc);
+        };
         Loaded += OnLoaded;
         KeyDown += OnKeyDown;
-        Closed += (_, _) => _frozenDesktopBitmap.Dispose();
+        ContextMenuOpening += (_, e) => e.Handled = true;
+        Closed += (_, _) =>
+        {
+            if (_hwndSource is not null)
+            {
+                _hwndSource.RemoveHook(WndProc);
+                _hwndSource = null;
+            }
+            _frozenDesktopBitmap.Dispose();
+        };
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WM_CONTEXTMENU)
+        {
+            handled = true;
+        }
+        return IntPtr.Zero;
     }
 
     private void ConfigurePrimaryActionForMode()
@@ -255,7 +285,52 @@ public partial class CaptureOverlayWindow : Window
 
     private void OverlayCanvas_MouseRightButtonDown(object sender, MouseButtonEventArgs e)
     {
-        var dipPt = e.GetPosition(OverlayCanvas);
+        // Consume WM_RBUTTONDOWN and capture the mouse without closing yet so the matching
+        // WM_RBUTTONUP never leaks to the underlying window and pops up its context menu.
+        e.Handled = true;
+        if (_isDragging) return;
+        _isRightClicking = true;
+        OverlayCanvas.CaptureMouse();
+    }
+
+    private void OverlayCanvas_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        if (!_isRightClicking) return;
+        _isRightClicking = false;
+        if (OverlayCanvas.IsMouseCaptured)
+        {
+            OverlayCanvas.ReleaseMouseCapture();
+        }
+
+        var pt = e.GetPosition(OverlayCanvas);
+        // Defer snapping/closing by one dispatcher turn so WM_RBUTTONUP and any resulting
+        // WM_CONTEXTMENU are fully absorbed by this overlay before it closes.
+        Dispatcher.BeginInvoke(() => SnapWindowAtDipPoint(pt), DispatcherPriority.Input);
+    }
+
+    private void OverlayCanvas_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        e.Handled = true;
+    }
+
+    internal void HandleRightClickDownForTesting()
+    {
+        if (!_isDragging)
+        {
+            _isRightClicking = true;
+        }
+    }
+
+    internal void HandleRightClickUpForTesting(Point dipPt)
+    {
+        if (!_isRightClicking) return;
+        _isRightClicking = false;
+        SnapWindowAtDipPoint(dipPt);
+    }
+
+    private void SnapWindowAtDipPoint(Point dipPt)
+    {
         var window = FindWindowUnderDipPoint(dipPt);
         if (window is null) return;
 

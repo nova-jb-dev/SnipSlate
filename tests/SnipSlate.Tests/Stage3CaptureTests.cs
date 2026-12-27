@@ -110,6 +110,43 @@ public sealed class Stage3CaptureTests
     }
 
     [Fact]
+    public void Overlay_RightClickWindowSnap_WaitsForButtonUpSoContextMenuDoesNotLeak()
+    {
+        StaTestHost.Run(() =>
+        {
+            var bounds = new Rectangle(0, 0, 800, 600);
+            var windows = new List<WindowRectInfo>
+            {
+                new() { Handle = IntPtr.Zero, Title = "Browser", Bounds = new Rectangle(100, 80, 400, 300) }
+            };
+            var bmp = new Bitmap(800, 600, PixelFormat.Format32bppArgb);
+            var overlay = new CaptureOverlayWindow(
+                CaptureMode.Photo,
+                "Q",
+                enableScrollCapture: false,
+                bounds,
+                windows,
+                bmp)
+            {
+                Width = 800,
+                Height = 600
+            };
+
+            // Down must NOT finish/close the overlay yet (keeps capturing until right-button-up)
+            overlay.HandleRightClickDownForTesting();
+            Assert.Equal(OverlayOutcome.Cancelled, overlay.Outcome);
+            Assert.Null(overlay.CapturedPhotoBitmap);
+
+            // Up snaps and captures the window cleanly after WM_RBUTTONUP is already consumed
+            overlay.HandleRightClickUpForTesting(new System.Windows.Point(200, 150));
+            Assert.Equal(OverlayOutcome.PhotoCaptured, overlay.Outcome);
+            Assert.Equal(new Rectangle(100, 80, 400, 300), overlay.SelectedPixelRegion);
+            Assert.NotNull(overlay.CapturedPhotoBitmap);
+            overlay.CapturedPhotoBitmap?.Dispose();
+        });
+    }
+
+    [Fact]
     public void RecordingBar_FormatsElapsedClockAndInitializesWithoutSeparateRecordButton()
     {
         Assert.Equal("0:00", VideoControlBarWindow.FormatElapsed(TimeSpan.Zero));
