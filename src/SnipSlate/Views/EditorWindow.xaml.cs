@@ -196,6 +196,25 @@ public partial class EditorWindow : Window, IDisposable
     internal bool IsZoomFittedForTesting => _isZoomFitted;
     internal bool ToolbarOnTopForTesting => _settings.Current.ToolbarOnTop;
     internal bool CarouselOnSideForTesting => _settings.Current.CarouselOnSide;
+    internal BitmapSource? LoadedBitmapForTesting => _loadedBitmap;
+    internal UIElement? SelectedElementForTesting => _selectedElement;
+    internal Rect CropRectForTesting => _cropRect;
+    internal object ToolsPanelInstanceForTesting => ToolsPanel;
+    internal object ZoomBarInstanceForTesting => ZoomBar;
+    internal void SetZoomForTesting(double scale, bool isFitted) => SetZoom(scale, isFitted);
+    internal void EnterCropForTesting(Rect rect)
+    {
+        EnterCropMode();
+        _cropRect = rect;
+        RenderCropOverlay();
+    }
+    internal void SetLayoutForTesting(bool toolbarOnTop, bool carouselOnSide)
+    {
+        _settings.Current.ToolbarOnTop = toolbarOnTop;
+        _settings.Current.CarouselOnSide = carouselOnSide;
+        _settings.Save();
+        ApplyLayoutFromSettings();
+    }
     internal IReadOnlyList<UIElement> GetAnnotationsForTesting() => GetAnnotationList();
 
     internal TextBox CreateTextMarkForTesting(Point pos)
@@ -903,6 +922,24 @@ public partial class EditorWindow : Window, IDisposable
             ZoomBar.BorderThickness = new Thickness(0);
             ZoomBar.CornerRadius = new CornerRadius(0);
             ZoomBar.Padding = new Thickness(0);
+        }
+    }
+
+    private void ToggleCarouselDockBtn_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (IsActivelyTypingInTextBox())
+        {
+            ToggleCarouselDock_Click(sender, e);
+            e.Handled = true;
+        }
+    }
+
+    private void MoveToolsBtn_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (IsActivelyTypingInTextBox())
+        {
+            ToggleToolsDock_Click(sender, e);
+            e.Handled = true;
         }
     }
 

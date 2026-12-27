@@ -18,11 +18,21 @@
 
         <ScrollViewer VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="0,0,6,0">
-                <TextBlock Text="Appearance" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,8"/>
+                <TextBlock Text="Layout &amp; Appearance" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,8"/>
                 <Border Background="{DynamicResource BarBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,14">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="Theme:" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                        <ComboBox x:Name="ThemeCombo" Width="140" SelectionChanged="ThemeCombo_SelectionChanged"/>
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,10">
+                            <TextBlock Text="Tools:" Foreground="{DynamicResource MutedBrush}" Width="115" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="ToolsLayoutCombo" Width="140" SelectionChanged="LayoutCombo_SelectionChanged"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,10">
+                            <TextBlock Text="Recent captures:" Foreground="{DynamicResource MutedBrush}" Width="115" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="CapturesLayoutCombo" Width="140" SelectionChanged="LayoutCombo_SelectionChanged"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="Appearance:" Foreground="{DynamicResource MutedBrush}" Width="115" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="ThemeCombo" Width="140" SelectionChanged="ThemeCombo_SelectionChanged"/>
+                        </StackPanel>
                     </StackPanel>
                 </Border>
 

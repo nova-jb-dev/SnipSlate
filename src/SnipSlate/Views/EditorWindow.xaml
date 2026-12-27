@@ -476,6 +476,7 @@
 
                                 <Button x:Name="MoveToolsBtn"
                                         Click="ToggleToolsDock_Click"
+                                        PreviewMouseLeftButtonDown="MoveToolsBtn_PreviewMouseLeftButtonDown"
                                         Style="{StaticResource GhostButtonStyle}"
                                         Padding="7,0"
                                         ToolTip="Move tools to the top"
@@ -716,6 +717,7 @@
                                     VerticalAlignment="Center">
                             <Button x:Name="ToggleCarouselDockBtn"
                                     Click="ToggleCarouselDock_Click"
+                                    PreviewMouseLeftButtonDown="ToggleCarouselDockBtn_PreviewMouseLeftButtonDown"
                                     Style="{StaticResource GhostButtonStyle}"
                                     Padding="7,0"
                                     ToolTip="Move captures to the bottom"

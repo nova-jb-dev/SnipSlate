@@ -237,6 +237,103 @@ public sealed class Stage2EditorTests : IDisposable
         });
     }
 
+    [Fact]
+    public void LayoutSwitch_AllFourCombinations_PreservesImageSelectionZoomCropHistoryAndHalfTypedText()
+    {
+        string imgPath = Path.Combine(_screenshotsDir, "img_layout.png");
+
+        StaTestHost.Run(() =>
+        {
+            SaveSolidPng(imgPath, 400, 240, Colors.LightGray);
+            var settings = new SettingsService(_settingsPath);
+            settings.Current.ScreenshotsDirectory = _screenshotsDir;
+            settings.Save();
+            var storage = new CaptureStorageService(settings);
+            var persistence = new AnnotationPersistenceService(_tempDir);
+
+            using var editor = new EditorWindow(settings, storage, () => { }, () => { }, () => { }, persistence)
+            {
+                ShowActivated = false,
+                WindowStartupLocation = WindowStartupLocation.Manual,
+                Left = -2000,
+                Top = -2000
+            };
+
+            try
+            {
+                editor.Show();
+                editor.LoadFile(imgPath);
+                PumpDispatcher();
+
+                var originalBitmap = editor.LoadedBitmapForTesting;
+                var originalToolsPanel = editor.ToolsPanelInstanceForTesting;
+                var originalZoomBar = editor.ZoomBarInstanceForTesting;
+                Assert.NotNull(originalBitmap);
+
+                // Commit one text mark so undo history is non-empty, then select it and set manual zoom
+                var committedTb = editor.CreateTextMarkForTesting(new Point(20, 20));
+                PumpDispatcher();
+                committedTb.Text = "Saved note";
+                editor.CommitTextEditForTesting(committedTb);
+                PumpDispatcher();
+
+                editor.SelectElementForTesting(committedTb);
+                editor.SetZoomForTesting(1.75, isFitted: false);
+
+                // Start a second half-typed text mark (staying in active edit mode)
+                var halfTyped = editor.CreateTextMarkForTesting(new Point(30, 90));
+                PumpDispatcher();
+                halfTyped.Text = "Half typed";
+
+                var combos = new[]
+                {
+                    (Top: true, Side: true),
+                    (Top: true, Side: false),
+                    (Top: false, Side: false),
+                    (Top: false, Side: true)
+                };
+
+                foreach (var (top, side) in combos)
+                {
+                    editor.SetLayoutForTesting(top, side);
+                    PumpDispatcher();
+
+                    Assert.Equal(top, editor.ToolbarOnTopForTesting);
+                    Assert.Equal(side, editor.CarouselOnSideForTesting);
+                    Assert.Same(originalBitmap, editor.LoadedBitmapForTesting);
+                    Assert.Same(originalToolsPanel, editor.ToolsPanelInstanceForTesting);
+                    Assert.Same(originalZoomBar, editor.ZoomBarInstanceForTesting);
+                    Assert.Same(committedTb, editor.SelectedElementForTesting);
+                    Assert.Equal(1.75, editor.ZoomScaleForTesting, precision: 3);
+                    Assert.False(editor.IsZoomFittedForTesting);
+                    Assert.Equal(1, editor.UndoCountForTesting);
+                    Assert.True(editor.IsEditingTextForTesting);
+                    Assert.False(halfTyped.IsReadOnly);
+                    Assert.Equal("Half typed", halfTyped.Text);
+                }
+
+                // Commit half-typed text, enter crop with custom rect, and verify crop survives all 4 layouts
+                editor.CommitTextEditForTesting(halfTyped);
+                var expectedCrop = new Rect(25, 30, 180, 110);
+                editor.EnterCropForTesting(expectedCrop);
+
+                foreach (var (top, side) in combos)
+                {
+                    editor.SetLayoutForTesting(top, side);
+                    PumpDispatcher();
+
+                    Assert.True(editor.IsCropModeForTesting);
+                    Assert.Equal(expectedCrop, editor.CropRectForTesting);
+                    Assert.Same(originalBitmap, editor.LoadedBitmapForTesting);
+                }
+            }
+            finally
+            {
+                editor.Hide();
+            }
+        });
+    }
+
     private static void PumpDispatcher()
     {
         var frame = new DispatcherFrame();

@@ -142,11 +142,12 @@ public sealed class CaptureCoordinator : IDisposable
     public void OpenSettings()
     {
         ShowEditor();
-        var dlg = new SettingsWindow(_settings) { Owner = _editorWindow };
+        var dlg = new SettingsWindow(_settings, () => _editorWindow?.ApplyLayoutFromSettings()) { Owner = _editorWindow };
         if (dlg.ShowDialog() == true)
         {
             RegisterHotkeysWithFeedback();
             _editorWindow?.RefreshHotkeyLabels();
+            _editorWindow?.ApplyLayoutFromSettings();
             _editorWindow?.RefreshCarousel();
         }
     }

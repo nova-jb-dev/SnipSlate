@@ -15,16 +15,24 @@ public partial class SettingsWindow : Window
     };
 
     private readonly SettingsService _settingsService;
+    private readonly Action? _onLayoutChanged;
     private readonly AppTheme _initialTheme;
+    private readonly bool _initialToolbarOnTop;
+    private readonly bool _initialCarouselOnSide;
     private bool _loading;
 
-    public SettingsWindow(SettingsService settingsService)
+    public SettingsWindow(SettingsService settingsService, Action? onLayoutChanged = null)
     {
         InitializeComponent();
         SnipSlate.Native.Win32Native.EnableDarkTitleBar(this);
         _settingsService = settingsService;
+        _onLayoutChanged = onLayoutChanged;
         _initialTheme = _settingsService.Current.Theme;
+        _initialToolbarOnTop = _settingsService.Current.ToolbarOnTop;
+        _initialCarouselOnSide = _settingsService.Current.CarouselOnSide;
 
+        ToolsLayoutCombo.ItemsSource = new[] { "Left", "Top" };
+        CapturesLayoutCombo.ItemsSource = new[] { "Right", "Bottom" };
         ThemeCombo.ItemsSource = Enum.GetValues<AppTheme>();
         PhotoKeyCombo.ItemsSource = AvailableKeys;
         VideoKeyCombo.ItemsSource = AvailableKeys;
@@ -36,6 +44,9 @@ public partial class SettingsWindow : Window
             if (DialogResult != true)
             {
                 ThemeService.ApplyTheme(_initialTheme);
+                _settingsService.Current.ToolbarOnTop = _initialToolbarOnTop;
+                _settingsService.Current.CarouselOnSide = _initialCarouselOnSide;
+                _onLayoutChanged?.Invoke();
             }
         };
     }
@@ -44,6 +55,8 @@ public partial class SettingsWindow : Window
     {
         _loading = true;
         var s = _settingsService.Current;
+        ToolsLayoutCombo.SelectedItem = s.ToolbarOnTop ? "Top" : "Left";
+        CapturesLayoutCombo.SelectedItem = s.CarouselOnSide ? "Right" : "Bottom";
         ThemeCombo.SelectedItem = s.Theme;
         PhotoCtrlCheck.IsChecked = s.PhotoHotkey.Ctrl;
         PhotoShiftCheck.IsChecked = s.PhotoHotkey.Shift;
@@ -72,6 +85,14 @@ public partial class SettingsWindow : Window
             ? $"Detected FFmpeg: {resolved}"
             : "FFmpeg not detected yet (click Auto-Get or Browse for video recording).";
         _loading = false;
+    }
+
+    private void LayoutCombo_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (_loading) return;
+        _settingsService.Current.ToolbarOnTop = string.Equals(ToolsLayoutCombo.SelectedItem?.ToString(), "Top", StringComparison.OrdinalIgnoreCase);
+        _settingsService.Current.CarouselOnSide = !string.Equals(CapturesLayoutCombo.SelectedItem?.ToString(), "Bottom", StringComparison.OrdinalIgnoreCase);
+        _onLayoutChanged?.Invoke();
     }
 
     private void ThemeCombo_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
@@ -181,6 +202,10 @@ public partial class SettingsWindow : Window
         {
             s.VideoCrf = Math.Clamp(crf, 16, 32);
         }
+
+        s.ToolbarOnTop = string.Equals(ToolsLayoutCombo.SelectedItem?.ToString(), "Top", StringComparison.OrdinalIgnoreCase);
+        s.CarouselOnSide = !string.Equals(CapturesLayoutCombo.SelectedItem?.ToString(), "Bottom", StringComparison.OrdinalIgnoreCase);
+        _onLayoutChanged?.Invoke();
 
         if (ThemeCombo.SelectedItem is AppTheme selectedTheme)
         {
