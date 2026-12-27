@@ -161,7 +161,7 @@ public static class HideRenderer
         double amp = ComputeAmpFromMoments(totalSum, totalSumSq, totalChannels);
         ApplySeededShift(cellR, cellG, cellB, amp, seed);
 
-        return RenderFromShiftedCells(cellR, cellG, cellB, ys, xs, ny, nx, width, height, Math.Max(1, cell / 4), outputWidth: width, outputHeight: height);
+        return RenderFromShiftedCells(cellR, cellG, cellB, ys, xs, ny, nx, width, height, Math.Max(1, cell / 2), outputWidth: width, outputHeight: height);
     }
 
     /// <summary>
@@ -375,8 +375,8 @@ public static class HideRenderer
         int[] outYs = outH == height ? ys : BuildEdges(outH, ny);
         int[] outXs = outW == width ? xs : BuildEdges(outW, nx);
         int radius = outW == width && outH == height
-            ? Math.Max(1, cell / 4)
-            : Math.Max(1, (int)Math.Round(cell / (4.0 * sampleStep)));
+            ? Math.Max(1, cell / 2)
+            : Math.Max(1, (int)Math.Round(cell / (2.0 * sampleStep)));
 
         byte[] blurred = RenderFromShiftedCells(cellR, cellG, cellB, outYs, outXs, ny, nx, outW, outH, radius, outW, outH);
 
