@@ -1,8 +1,14 @@
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
 using SnipSlate.Native;
 
 namespace SnipSlate.Services;
+
+public sealed record ScrollPreviewSlice(int Width, int Height, byte[] Bgra32Pixels);
+
+public sealed record ScrollCaptureProgress(int TotalHeightPx, int SliceCount, ScrollPreviewSlice? NewSlice);
 
 public sealed class ScrollCaptureService
 {
@@ -10,6 +16,7 @@ public sealed class ScrollCaptureService
     private const int MaxTotalHeight = 28000;
     private const int InitialDelayMs = 180;
     private const int ScrollDelayMs = 380;
+    private const int PreviewTargetWidth = 190;
 
     private readonly Func<Rectangle, Bitmap> _captureRegion;
     private readonly Action<int, int, int> _scrollDown;
@@ -43,7 +50,7 @@ public sealed class ScrollCaptureService
         Rectangle region,
         CancellationToken stopAndJoinToken,
         CancellationToken discardToken,
-        IProgress<int>? frameProgress = null)
+        IProgress<ScrollCaptureProgress>? progress = null)
     {
         var frames = new List<Bitmap>();
         var appendedSlices = new List<(Bitmap Frame, int SourceStartY, int SliceHeight)>();
@@ -78,9 +85,12 @@ public sealed class ScrollCaptureService
             var first = _captureRegion(region);
             frames.Add(first);
             appendedSlices.Add((first, 0, first.Height));
-            frameProgress?.Report(1);
-
             int totalHeight = first.Height;
+            progress?.Report(new ScrollCaptureProgress(
+                totalHeight,
+                appendedSlices.Count,
+                progress is not null ? BuildPreviewSlice(first, 0, first.Height, PreviewTargetWidth) : null));
+
             int noChangeCount = 0;
             int centerX = region.Left + region.Width / 2;
             int centerY = region.Top + region.Height / 2;
@@ -157,7 +167,10 @@ public sealed class ScrollCaptureService
 
                 appendedSlices.Add((next, overlapNewContentStartY, newSliceHeight));
                 totalHeight += newSliceHeight;
-                frameProgress?.Report(appendedSlices.Count);
+                progress?.Report(new ScrollCaptureProgress(
+                    totalHeight,
+                    appendedSlices.Count,
+                    progress is not null ? BuildPreviewSlice(next, overlapNewContentStartY, newSliceHeight, PreviewTargetWidth) : null));
             }
 
             if (discardToken.IsCancellationRequested || appendedSlices.Count == 0)
@@ -189,6 +202,53 @@ public sealed class ScrollCaptureService
             {
                 f.Dispose();
             }
+        }
+    }
+
+    internal static ScrollPreviewSlice? BuildPreviewSlice(Bitmap sourceFrame, int srcY, int sliceHeight, int maxWidth)
+    {
+        if (sourceFrame.Width <= 0 || sliceHeight <= 0 || maxWidth <= 0) return null;
+
+        int clampedY = Math.Clamp(srcY, 0, Math.Max(0, sourceFrame.Height - 1));
+        int clampedH = Math.Clamp(sliceHeight, 1, sourceFrame.Height - clampedY);
+
+        int targetW = Math.Min(maxWidth, sourceFrame.Width);
+        double scale = targetW / (double)sourceFrame.Width;
+        int targetH = Math.Max(1, (int)Math.Round(clampedH * scale));
+
+        using var thumb = new Bitmap(targetW, targetH, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(thumb))
+        {
+            g.InterpolationMode = InterpolationMode.Bilinear;
+            g.PixelOffsetMode = PixelOffsetMode.Half;
+            g.DrawImage(
+                sourceFrame,
+                new Rectangle(0, 0, targetW, targetH),
+                new Rectangle(0, clampedY, sourceFrame.Width, clampedH),
+                GraphicsUnit.Pixel);
+        }
+
+        var rect = new Rectangle(0, 0, targetW, targetH);
+        var data = thumb.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        try
+        {
+            var pixels = new byte[targetW * targetH * 4];
+            if (data.Stride == targetW * 4)
+            {
+                Marshal.Copy(data.Scan0, pixels, 0, pixels.Length);
+            }
+            else
+            {
+                for (int y = 0; y < targetH; y++)
+                {
+                    Marshal.Copy(data.Scan0 + y * data.Stride, pixels, y * targetW * 4, targetW * 4);
+                }
+            }
+            return new ScrollPreviewSlice(targetW, targetH, pixels);
+        }
+        finally
+        {
+            thumb.UnlockBits(data);
         }
     }
 

@@ -9,39 +9,106 @@
         SizeToContent="WidthAndHeight"
         ResizeMode="NoResize"
         FontFamily="Segoe UI">
-    <Border Background="#EE111725"
-            BorderBrush="#FF28314A"
-            BorderThickness="1.5"
-            CornerRadius="8"
-            Padding="14,8">
+    <Window.Resources>
+        <Style x:Key="ScrollBarGhostButtonStyle" TargetType="Button">
+            <Setter Property="FontFamily" Value="Segoe UI"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="Padding" Value="14,0"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#FFA9B5C8"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="RootBorder"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="7"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="RootBorder" Property="Background" Value="#FF28314A"/>
+                                <Setter Property="Foreground" Value="#FFE8EEF7"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="RootBorder" Property="Background" Value="#FF37425A"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ScrollBarPrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource ScrollBarGhostButtonStyle}">
+            <Setter Property="Background" Value="#FF6EA8FE"/>
+            <Setter Property="Foreground" Value="#FF0A0D14"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="RootBorder"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="7"
+                                SnapsToDevicePixels="True">
+                            <Grid>
+                                <Border x:Name="HoverOverlay"
+                                        CornerRadius="7"
+                                        Background="#FFFFFFFF"
+                                        Opacity="0"
+                                        IsHitTestVisible="False"/>
+                                <ContentPresenter Margin="{TemplateBinding Padding}"
+                                                  HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="HoverOverlay" Property="Opacity" Value="0.14"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="HoverOverlay" Property="Opacity" Value="0.24"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <!-- Always-dark scrolling bar (matches Capture.dc.html / pictures/15-overlay-scrolling.png) -->
+    <Border Background="#FF111725"
+            BorderBrush="#FF37425A"
+            BorderThickness="1"
+            CornerRadius="12"
+            Padding="6"
+            AutomationProperties.Name="Scroll capture controls">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <Ellipse Width="10" Height="10" Fill="#FF6EA8FE" Margin="0,0,8,0"/>
             <TextBlock x:Name="StatusText"
-                       Text="Scroll capturing... (Frame 1)"
+                       Text="Scrolling, 0 px so far"
+                       MinWidth="190"
+                       Padding="12,0,12,0"
                        Foreground="#FFE8EEF7"
-                       FontSize="13"
-                       FontWeight="SemiBold"
-                       VerticalAlignment="Center"
-                       Margin="0,0,14,0"/>
-            <Button Content="Stop and join (Esc)"
+                       FontSize="14"
+                       VerticalAlignment="Center"/>
+            <Button x:Name="StopAndJoinBtn"
+                    Content="Stop and join"
                     Click="StopButton_Click"
-                    Background="#FF6EA8FE"
-                    Foreground="#FF0A0D14"
-                    BorderThickness="0"
-                    Padding="10,4"
+                    Style="{StaticResource ScrollBarPrimaryButtonStyle}"
                     Margin="0,0,6,0"
-                    FontSize="12"
-                    FontWeight="SemiBold"
-                    Cursor="Hand"/>
-            <Button Content="Discard"
+                    AutomationProperties.Name="Stop and join"
+                    ToolTip="Stop scrolling and join captured image (Esc)"/>
+            <Button x:Name="DiscardBtn"
+                    Content="Discard"
                     Click="DiscardButton_Click"
-                    Background="#FF1B2231"
-                    Foreground="#FFE8EEF7"
-                    BorderBrush="#FF28314A"
-                    BorderThickness="1"
-                    Padding="10,4"
-                    FontSize="12"
-                    Cursor="Hand"/>
+                    Style="{StaticResource ScrollBarGhostButtonStyle}"
+                    AutomationProperties.Name="Discard"
+                    ToolTip="Discard scrolling capture"/>
         </StackPanel>
     </Border>
 </Window>

@@ -42,16 +42,37 @@ public sealed class ScrollCaptureTests
                 }
             });
 
+        var reports = new List<ScrollCaptureProgress>();
+        var syncProgress = new SynchronousProgress<ScrollCaptureProgress>(p => reports.Add(p));
+
         using var stitched = await service.CaptureScrollingRegionAsync(
             new Rectangle(0, 0, viewportW, viewportH),
             stopCts.Token,
-            discardCts.Token);
+            discardCts.Token,
+            syncProgress);
 
         Assert.NotNull(stitched);
         Assert.Equal(viewportW, stitched!.Width);
         Assert.True(
             stitched.Height > viewportH,
             $"Expected joined image taller than one frame ({viewportH} px), got {stitched.Height} px.");
+
+        // Progress must report increasing pixel height plus a small preview copy of each new slice
+        Assert.True(reports.Count >= 2);
+        Assert.Equal(viewportH, reports[0].TotalHeightPx);
+        Assert.Equal(stitched.Height, reports[^1].TotalHeightPx);
+        Assert.All(reports, r =>
+        {
+            Assert.NotNull(r.NewSlice);
+            Assert.True(r.NewSlice!.Width > 0 && r.NewSlice.Width <= 190);
+            Assert.True(r.NewSlice.Height > 0);
+            Assert.Equal(r.NewSlice.Width * r.NewSlice.Height * 4, r.NewSlice.Bgra32Pixels.Length);
+        });
+    }
+
+    private sealed class SynchronousProgress<T>(Action<T> handler) : IProgress<T>
+    {
+        public void Report(T value) => handler(value);
     }
 
     [Fact]

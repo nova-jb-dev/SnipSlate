@@ -266,14 +266,67 @@ public sealed class CaptureCoordinator : IDisposable
 
     private async Task RunScrollCaptureAsync(Rectangle region, List<HiddenWindowState> hiddenWindows)
     {
+        // Flush DWM so the capture overlay is gone before the first scrolling slice is taken
+        Win32Native.DwmFlush();
+        await Task.Delay(80);
+        Win32Native.DwmFlush();
+
         using var stopCts = new CancellationTokenSource();
         using var discardCts = new CancellationTokenSource();
         var statusWin = new ScrollCaptureStatusWindow(stopCts, discardCts);
-        statusWin.Left = Math.Max(12, region.Left);
-        statusWin.Top = Math.Max(12, region.Top - 54);
+
+        // Determine DPI scale from editor window (or 1.0 fallback) to position bar & preview accurately
+        double scaleX = 1.0;
+        double scaleY = 1.0;
+        if (_editorWindow is not null)
+        {
+            var src = PresentationSource.FromVisual(_editorWindow);
+            if (src?.CompositionTarget is not null)
+            {
+                scaleX = src.CompositionTarget.TransformToDevice.M11;
+                scaleY = src.CompositionTarget.TransformToDevice.M22;
+            }
+        }
+
+        statusWin.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+        var barSize = new System.Windows.Size(
+            Math.Max(390, statusWin.DesiredSize.Width),
+            Math.Max(52, statusWin.DesiredSize.Height));
+        var previewSize = new System.Windows.Size(236, 380);
+
+        var selectionDip = new Rect(
+            region.Left / scaleX,
+            region.Top / scaleY,
+            region.Width / scaleX,
+            region.Height / scaleY);
+        var virtualDip = new Rect(
+            SystemParameters.VirtualScreenLeft,
+            SystemParameters.VirtualScreenTop,
+            SystemParameters.VirtualScreenWidth,
+            SystemParameters.VirtualScreenHeight);
+
+        var layout = ScrollCaptureStatusWindow.ComputeUiLayout(selectionDip, virtualDip, barSize, previewSize);
+        statusWin.Left = layout.BarLeft;
+        statusWin.Top = layout.BarTop;
         statusWin.Show();
 
-        var progress = new Progress<int>(count => statusWin.UpdateFrameCount(count));
+        ScrollCapturePreviewWindow? previewWin = null;
+        if (layout.ShowPreview)
+        {
+            previewWin = new ScrollCapturePreviewWindow
+            {
+                Left = layout.PreviewLeft,
+                Top = layout.PreviewTop
+            };
+            previewWin.Show();
+        }
+
+        var progress = new Progress<ScrollCaptureProgress>(p =>
+        {
+            statusWin.UpdateHeightProgress(p.TotalHeightPx);
+            previewWin?.AppendSlice(p.NewSlice);
+        });
+
         Bitmap? stitched = null;
 
         try
@@ -286,6 +339,7 @@ public sealed class CaptureCoordinator : IDisposable
         }
         finally
         {
+            previewWin?.Close();
             statusWin.Close();
         }
 

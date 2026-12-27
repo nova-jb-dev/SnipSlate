@@ -116,4 +116,37 @@ public sealed class Stage3CaptureTests
         Assert.Equal("0:42", VideoControlBarWindow.FormatElapsed(TimeSpan.FromSeconds(42)));
         Assert.Equal("1:05:09", VideoControlBarWindow.FormatElapsed(new TimeSpan(1, 5, 9)));
     }
+
+    [Fact]
+    public void ScrollCaptureUiLayout_NeverCoversSelectionAndOmitsPreviewWhenNoRoom()
+    {
+        Assert.Equal("Scrolling, 1,240 px so far", ScrollCaptureStatusWindow.FormatHeightProgress(1240));
+
+        var screen = new Rect(0, 0, 1280, 800);
+        var barSize = new System.Windows.Size(420, 52);
+        var previewSize = new System.Windows.Size(236, 380);
+
+        // Normal selection with room below and on the right
+        var normalSel = new Rect(120, 110, 760, 500);
+        var normalLayout = ScrollCaptureStatusWindow.ComputeUiLayout(normalSel, screen, barSize, previewSize);
+        var normalBarRect = new Rect(normalLayout.BarLeft, normalLayout.BarTop, barSize.Width, barSize.Height);
+        Assert.False(normalBarRect.IntersectsWith(normalSel));
+        Assert.True(normalLayout.ShowPreview);
+        var normalPreviewRect = new Rect(normalLayout.PreviewLeft, normalLayout.PreviewTop, previewSize.Width, previewSize.Height);
+        Assert.False(normalPreviewRect.IntersectsWith(normalSel));
+        Assert.False(normalPreviewRect.IntersectsWith(normalBarRect));
+
+        // Selection close to right edge -> preview falls back to left side
+        var rightSel = new Rect(450, 110, 760, 500);
+        var leftPreviewLayout = ScrollCaptureStatusWindow.ComputeUiLayout(rightSel, screen, barSize, previewSize);
+        Assert.True(leftPreviewLayout.ShowPreview);
+        Assert.True(leftPreviewLayout.PreviewLeft + previewSize.Width <= rightSel.Left);
+
+        // Wide selection with no room on left or right -> preview is omitted
+        var wideSel = new Rect(40, 110, 1200, 500);
+        var wideLayout = ScrollCaptureStatusWindow.ComputeUiLayout(wideSel, screen, barSize, previewSize);
+        Assert.False(wideLayout.ShowPreview);
+        var wideBarRect = new Rect(wideLayout.BarLeft, wideLayout.BarTop, barSize.Width, barSize.Height);
+        Assert.False(wideBarRect.IntersectsWith(wideSel));
+    }
 }
