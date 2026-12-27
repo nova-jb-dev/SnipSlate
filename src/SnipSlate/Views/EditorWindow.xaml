@@ -181,20 +181,20 @@
 
                 <!-- Stroke Size & Font Size -->
                 <TextBlock Text="Stroke:" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="4,0,4,0"/>
-                <Slider x:Name="StrokeSlider" Minimum="1" Maximum="18" Width="75" VerticalAlignment="Center" ValueChanged="StrokeSlider_ValueChanged"/>
+                <Slider x:Name="StrokeSlider" Minimum="1" Maximum="18" Width="75" VerticalAlignment="Center" ValueChanged="StrokeSlider_ValueChanged" PreviewMouseLeftButtonDown="StyleSlider_PreviewMouseLeftButtonDown" PreviewMouseLeftButtonUp="StyleSlider_PreviewMouseLeftButtonUp" LostMouseCapture="StyleSlider_LostMouseCapture"/>
                 <TextBlock x:Name="StrokeValueText" Text="3" VerticalAlignment="Center" Width="22" Foreground="{DynamicResource MutedBrush}" FontSize="11.5" Margin="3,0,8,0"/>
 
                 <TextBlock Text="Text:" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,0,4,0"/>
-                <Slider x:Name="FontSizeSlider" Minimum="10" Maximum="48" Width="70" VerticalAlignment="Center" ValueChanged="FontSizeSlider_ValueChanged"/>
+                <Slider x:Name="FontSizeSlider" Minimum="10" Maximum="48" Width="70" VerticalAlignment="Center" ValueChanged="FontSizeSlider_ValueChanged" PreviewMouseLeftButtonDown="StyleSlider_PreviewMouseLeftButtonDown" PreviewMouseLeftButtonUp="StyleSlider_PreviewMouseLeftButtonUp" LostMouseCapture="StyleSlider_LostMouseCapture"/>
                 <TextBlock x:Name="FontSizeValueText" Text="18" VerticalAlignment="Center" Width="22" Foreground="{DynamicResource MutedBrush}" FontSize="11.5" Margin="3,0,8,0"/>
 
-                <Button Click="Undo_Click" Style="{StaticResource ActionBtnStyle}">
+                <Button x:Name="UndoBtn" Click="Undo_Click" Style="{StaticResource ActionBtnStyle}" IsEnabled="False">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Viewbox Width="14" Height="14" Margin="0,0,5,0"><Canvas Width="20" Height="20"><Path Data="{StaticResource IconUndo}" Style="{StaticResource IconPathStyle}"/></Canvas></Viewbox>
                         <TextBlock Text="Undo" VerticalAlignment="Center"/>
                     </StackPanel>
                 </Button>
-                <Button Click="Redo_Click" Style="{StaticResource ActionBtnStyle}">
+                <Button x:Name="RedoBtn" Click="Redo_Click" Style="{StaticResource ActionBtnStyle}" IsEnabled="False">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Viewbox Width="14" Height="14" Margin="0,0,5,0"><Canvas Width="20" Height="20"><Path Data="{StaticResource IconRedo}" Style="{StaticResource IconPathStyle}"/></Canvas></Viewbox>
                         <TextBlock Text="Redo" VerticalAlignment="Center"/>

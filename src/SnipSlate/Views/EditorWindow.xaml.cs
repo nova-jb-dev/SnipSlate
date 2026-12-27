@@ -89,10 +89,25 @@ public partial class EditorWindow : Window
         Left
     }
 
-    private sealed record CropHistoryEntry(BitmapSource OldBitmap, BitmapSource NewBitmap, int OffsetX, int OffsetY);
+    private sealed record MarkStyleSnapshot(
+        string ColorHex,
+        double StrokeWidth,
+        double FontSize,
+        bool IsFilled);
 
-    private readonly Stack<object> _undoStack = new();
-    private readonly Stack<object> _redoStack = new();
+    private readonly UndoHistory _history = new();
+
+    private UIElement? _dragMoveElement;
+    private double _dragMoveTotalDx;
+    private double _dragMoveTotalDy;
+
+    private bool _isSliderGestureActive;
+    private UIElement? _sliderGestureElement;
+    private MarkStyleSnapshot? _sliderGestureBefore;
+
+    private System.Windows.Controls.TextBox? _editingTextBox;
+    private string _textBeforeEdit = string.Empty;
+    private bool _editingTextBoxIsNew;
 
     // Crop mode state
     private bool _isCropMode;
@@ -127,6 +142,16 @@ public partial class EditorWindow : Window
         ApplyPersistedPreferences();
         RefreshHotkeyLabels();
         ApplyCarouselDockLayout();
+
+        _history.Changed += UpdateHistoryButtons;
+        UpdateHistoryButtons();
+
+        StrokeSlider.AddHandler(
+            System.Windows.Controls.Primitives.Thumb.DragCompletedEvent,
+            new System.Windows.Controls.Primitives.DragCompletedEventHandler((_, _) => CommitSliderStyleGesture()));
+        FontSizeSlider.AddHandler(
+            System.Windows.Controls.Primitives.Thumb.DragCompletedEvent,
+            new System.Windows.Controls.Primitives.DragCompletedEventHandler((_, _) => CommitSliderStyleGesture()));
 
         KeyDown += EditorWindow_KeyDown;
         Closing += EditorWindow_Closing;
@@ -399,7 +424,14 @@ public partial class EditorWindow : Window
 
         if (_selectedElement is Rectangle or Ellipse)
         {
+            var before = CaptureStyleSnapshot(_selectedElement);
             ApplyFillToElement(_selectedElement, _fillShapes);
+            var after = CaptureStyleSnapshot(_selectedElement);
+            if (before is not null && after is not null && after != before)
+            {
+                _history.Push(new ChangeStyleAction<UIElement, MarkStyleSnapshot>(
+                    _selectedElement, before, after, ApplyStyleSnapshot, IsHideElement(_selectedElement)));
+            }
         }
     }
 
@@ -434,7 +466,53 @@ public partial class EditorWindow : Window
 
         if (_selectedElement is not null)
         {
+            var before = CaptureStyleSnapshot(_selectedElement);
             ApplyColorToElement(_selectedElement, hex, _activeColor);
+            var after = CaptureStyleSnapshot(_selectedElement);
+            if (before is not null && after is not null && after != before)
+            {
+                _history.Push(new ChangeStyleAction<UIElement, MarkStyleSnapshot>(
+                    _selectedElement, before, after, ApplyStyleSnapshot, IsHideElement(_selectedElement)));
+            }
+        }
+    }
+
+    private void StyleSlider_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        _isSliderGestureActive = true;
+        _sliderGestureElement = _selectedElement;
+        _sliderGestureBefore = _selectedElement is not null ? CaptureStyleSnapshot(_selectedElement) : null;
+    }
+
+    private void StyleSlider_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        CommitSliderStyleGesture();
+    }
+
+    private void StyleSlider_LostMouseCapture(object sender, MouseEventArgs e)
+    {
+        if (Mouse.LeftButton != MouseButtonState.Pressed)
+        {
+            CommitSliderStyleGesture();
+        }
+    }
+
+    private void CommitSliderStyleGesture()
+    {
+        if (!_isSliderGestureActive) return;
+        _isSliderGestureActive = false;
+
+        var target = _sliderGestureElement;
+        var before = _sliderGestureBefore;
+        _sliderGestureElement = null;
+        _sliderGestureBefore = null;
+
+        if (target is null || before is null) return;
+        var after = CaptureStyleSnapshot(target);
+        if (after is not null && after != before)
+        {
+            _history.Push(new ChangeStyleAction<UIElement, MarkStyleSnapshot>(
+                target, before, after, ApplyStyleSnapshot, IsHideElement(target)));
         }
     }
 
@@ -448,7 +526,17 @@ public partial class EditorWindow : Window
 
         if (_selectedElement is not null)
         {
+            var before = !_isSliderGestureActive ? CaptureStyleSnapshot(_selectedElement) : null;
             ApplyStrokeWidthToElement(_selectedElement, _strokeWidth);
+            if (before is not null)
+            {
+                var after = CaptureStyleSnapshot(_selectedElement);
+                if (after is not null && after != before)
+                {
+                    _history.Push(new ChangeStyleAction<UIElement, MarkStyleSnapshot>(
+                        _selectedElement, before, after, ApplyStyleSnapshot, IsHideElement(_selectedElement)));
+                }
+            }
         }
     }
 
@@ -462,9 +550,19 @@ public partial class EditorWindow : Window
 
         if (_selectedElement is System.Windows.Controls.TextBox tb && tb.Tag is AnnotationItemDto dto)
         {
+            var before = !_isSliderGestureActive ? CaptureStyleSnapshot(tb) : null;
             tb.FontSize = _fontSize;
             dto.FontSize = _fontSize;
             UpdateSelectionOutline();
+            if (before is not null)
+            {
+                var after = CaptureStyleSnapshot(tb);
+                if (after is not null && after != before)
+                {
+                    _history.Push(new ChangeStyleAction<UIElement, MarkStyleSnapshot>(
+                        tb, before, after, ApplyStyleSnapshot));
+                }
+            }
         }
     }
 
@@ -489,6 +587,9 @@ public partial class EditorWindow : Window
             if (_selectedElement is not null)
             {
                 _dragElementStart = pos;
+                _dragMoveElement = _selectedElement;
+                _dragMoveTotalDx = 0;
+                _dragMoveTotalDy = 0;
                 AnnotationCanvas.CaptureMouse();
             }
             return;
@@ -602,6 +703,11 @@ public partial class EditorWindow : Window
             double dy = pos.Y - _dragElementStart.Y;
             _dragElementStart = pos;
             MoveAnnotationElement(_selectedElement, dx, dy);
+            if (_dragMoveElement == _selectedElement)
+            {
+                _dragMoveTotalDx += dx;
+                _dragMoveTotalDy += dy;
+            }
             UpdateSelectionOutline();
             return;
         }
@@ -657,6 +763,20 @@ public partial class EditorWindow : Window
             {
                 RefreshBlurBlockPixels(blurImg, blurDto);
             }
+
+            if (_dragMoveElement is not null &&
+                (Math.Abs(_dragMoveTotalDx) > 0.001 || Math.Abs(_dragMoveTotalDy) > 0.001))
+            {
+                var movedEl = _dragMoveElement;
+                double dx = _dragMoveTotalDx;
+                double dy = _dragMoveTotalDy;
+                _history.Push(new MoveMarkAction<UIElement>(
+                    movedEl, dx, dy, ApplyMoveDeltaFromHistory, IsHideElement(movedEl)));
+            }
+
+            _dragMoveElement = null;
+            _dragMoveTotalDx = 0;
+            _dragMoveTotalDy = 0;
             return;
         }
 
@@ -689,8 +809,8 @@ public partial class EditorWindow : Window
                             Width = blurRegion.Width,
                             Height = blurRegion.Height
                         };
-                        AnnotationCanvas.Children.Add(pixelated);
-                        PushUndo(pixelated);
+                        InsertAnnotationAt(pixelated, GetAnnotationCount());
+                        PushAddUndo(pixelated);
                     }
                 }
             }
@@ -704,7 +824,7 @@ public partial class EditorWindow : Window
             else if (_activeDraftElement is FrameworkElement fe)
             {
                 fe.Tag = CaptureElementMetadata(fe, _activeTool, _drawStart, e.GetPosition(AnnotationCanvas));
-                PushUndo(_activeDraftElement);
+                PushAddUndo(_activeDraftElement);
             }
         }
 
@@ -790,8 +910,11 @@ public partial class EditorWindow : Window
         };
         tb.SetResourceReference(System.Windows.Controls.Control.BorderBrushProperty, "AccentBrush");
 
-        void EnterEditMode()
+        void EnterEditMode(bool isNew)
         {
+            _editingTextBox = tb;
+            _textBeforeEdit = tb.Text;
+            _editingTextBoxIsNew = isNew;
             tb.IsReadOnly = false;
             tb.Cursor = System.Windows.Input.Cursors.IBeam;
             tb.Background = new SolidColorBrush(Color.FromArgb(95, 15, 23, 42));
@@ -809,7 +932,7 @@ public partial class EditorWindow : Window
             {
                 if (tb.IsReadOnly)
                 {
-                    EnterEditMode();
+                    EnterEditMode(isNew: false);
                     args.Handled = true;
                 }
                 return;
@@ -819,7 +942,7 @@ public partial class EditorWindow : Window
 
             if (args.ClickCount == 2)
             {
-                EnterEditMode();
+                EnterEditMode(isNew: false);
                 tb.SelectAll();
                 args.Handled = true;
                 return;
@@ -829,6 +952,9 @@ public partial class EditorWindow : Window
             {
                 SelectElement(tb);
                 _dragElementStart = args.GetPosition(AnnotationCanvas);
+                _dragMoveElement = tb;
+                _dragMoveTotalDx = 0;
+                _dragMoveTotalDy = 0;
                 AnnotationCanvas.CaptureMouse();
                 args.Handled = true;
             }
@@ -849,20 +975,7 @@ public partial class EditorWindow : Window
         tb.LostFocus += (_, _) =>
         {
             if (!tb.IsLoaded) return;
-            tb.IsReadOnly = true;
-            tb.Cursor = System.Windows.Input.Cursors.SizeAll;
-            tb.Background = Brushes.Transparent;
-            if (string.IsNullOrWhiteSpace(tb.Text))
-            {
-                AnnotationCanvas.Children.Remove(tb);
-                if (_selectedElement == tb) SelectElement(null);
-            }
-            else
-            {
-                tb.BorderThickness = new Thickness(0);
-                dto.Text = tb.Text;
-                UpdateSelectionOutline();
-            }
+            CommitTextEdit(tb);
         };
 
         Canvas.SetLeft(tb, pos.X);
@@ -870,12 +983,65 @@ public partial class EditorWindow : Window
 
         if (startEditing)
         {
-            AnnotationCanvas.Children.Add(tb);
-            PushUndo(tb);
-            tb.Loaded += (_, _) => EnterEditMode();
+            InsertAnnotationAt(tb, GetAnnotationCount());
+            tb.Loaded += (_, _) => EnterEditMode(isNew: true);
         }
 
         return tb;
+    }
+
+    private void CommitTextEdit(System.Windows.Controls.TextBox tb)
+    {
+        bool wasTracked = ReferenceEquals(_editingTextBox, tb);
+        bool wasNew = wasTracked && _editingTextBoxIsNew;
+        string beforeText = wasTracked ? _textBeforeEdit : tb.Text;
+        if (wasTracked)
+        {
+            _editingTextBox = null;
+            _editingTextBoxIsNew = false;
+        }
+
+        tb.IsReadOnly = true;
+        tb.Cursor = System.Windows.Input.Cursors.SizeAll;
+        tb.Background = Brushes.Transparent;
+
+        if (string.IsNullOrWhiteSpace(tb.Text))
+        {
+            int idx = GetAnnotationIndex(tb);
+            if (!wasNew && wasTracked && idx >= 0 && tb.Tag is AnnotationItemDto dto)
+            {
+                tb.Text = beforeText;
+                dto.Text = beforeText;
+                tb.BorderThickness = new Thickness(0);
+                RemoveAnnotationElement(tb);
+                _history.Push(new DeleteMarkAction<UIElement>(tb, idx, InsertAnnotationAt, RemoveAnnotationElement));
+            }
+            else
+            {
+                RemoveAnnotationElement(tb);
+            }
+            return;
+        }
+
+        tb.BorderThickness = new Thickness(0);
+        if (tb.Tag is AnnotationItemDto tbDto)
+        {
+            tbDto.Text = tb.Text;
+        }
+
+        if (wasTracked)
+        {
+            if (wasNew)
+            {
+                PushAddUndo(tb);
+            }
+            else if (!string.Equals(beforeText, tb.Text, StringComparison.Ordinal))
+            {
+                _history.Push(new EditTextAction<UIElement>(tb, beforeText, tb.Text, ApplyTextFromHistory));
+            }
+        }
+
+        UpdateSelectionOutline();
     }
 
     private static string ColorToHex(Color c) => $"#{c.A:X2}{c.R:X2}{c.G:X2}{c.B:X2}";
@@ -1116,12 +1282,14 @@ public partial class EditorWindow : Window
         }
 
         // Commit any focused text box first
-        if (Keyboard.FocusedElement is System.Windows.Controls.TextBox focusedTb &&
+        if (_editingTextBox is not null && AnnotationCanvas.Children.Contains(_editingTextBox))
+        {
+            CommitTextEdit(_editingTextBox);
+        }
+        else if (Keyboard.FocusedElement is System.Windows.Controls.TextBox focusedTb &&
             AnnotationCanvas.Children.Contains(focusedTb))
         {
-            focusedTb.BorderThickness = new Thickness(0);
-            focusedTb.IsReadOnly = true;
-            if (focusedTb.Tag is AnnotationItemDto tbDto) tbDto.Text = focusedTb.Text;
+            CommitTextEdit(focusedTb);
         }
 
         var items = SerializeCanvasAnnotations();
@@ -1271,8 +1439,13 @@ public partial class EditorWindow : Window
     private void DeleteSelectedAnnotation()
     {
         if (_selectedElement is null) return;
-        AnnotationCanvas.Children.Remove(_selectedElement);
-        SelectElement(null);
+        var target = _selectedElement;
+        int idx = GetAnnotationIndex(target);
+        if (idx < 0) return;
+
+        RemoveAnnotationElement(target);
+        _history.Push(new DeleteMarkAction<UIElement>(
+            target, idx, InsertAnnotationAt, RemoveAnnotationElement, IsHideElement(target)));
     }
 
     private void DeleteSelectedAnnotation_Click(object sender, RoutedEventArgs e) => DeleteSelectedAnnotation();
@@ -1379,64 +1552,176 @@ public partial class EditorWindow : Window
         }
     }
 
-    private void PushUndo(UIElement el)
+    private static bool IsHideElement(UIElement el)
+        => el is FrameworkElement fe && fe.Tag is AnnotationItemDto dto && dto.Tool == AnnotationToolType.Blur;
+
+    private int GetAnnotationCount()
     {
-        _undoStack.Push(el);
-        _redoStack.Clear();
+        int count = AnnotationCanvas.Children.Count;
+        if (_selectionOutlineRect is not null && AnnotationCanvas.Children.Contains(_selectionOutlineRect))
+        {
+            count--;
+        }
+        return Math.Max(0, count);
+    }
+
+    private int GetAnnotationIndex(UIElement el)
+    {
+        int idx = 0;
+        foreach (UIElement child in AnnotationCanvas.Children)
+        {
+            if (child == _selectionOutlineRect) continue;
+            if (ReferenceEquals(child, el)) return idx;
+            idx++;
+        }
+        return -1;
+    }
+
+    private List<UIElement> GetAnnotationList()
+    {
+        var list = new List<UIElement>();
+        foreach (UIElement child in AnnotationCanvas.Children)
+        {
+            if (child == _selectionOutlineRect) continue;
+            list.Add(child);
+        }
+        return list;
+    }
+
+    private void InsertAnnotationAt(UIElement el, int index)
+    {
+        if (AnnotationCanvas.Children.Contains(el)) return;
+        int maxIdx = GetAnnotationCount();
+        int clamped = Math.Clamp(index, 0, maxIdx);
+        AnnotationCanvas.Children.Insert(clamped, el);
+        UpdateSelectionOutline();
+    }
+
+    private void RemoveAnnotationElement(UIElement el)
+    {
+        AnnotationCanvas.Children.Remove(el);
+        if (ReferenceEquals(_selectedElement, el))
+        {
+            SelectElement(null);
+        }
+    }
+
+    private MarkStyleSnapshot? CaptureStyleSnapshot(UIElement el)
+    {
+        if (el is not FrameworkElement fe || fe.Tag is not AnnotationItemDto dto) return null;
+        return new MarkStyleSnapshot(dto.ColorHex, dto.StrokeWidth, dto.FontSize, dto.IsFilled);
+    }
+
+    private void ApplyStyleSnapshot(UIElement el, MarkStyleSnapshot snap)
+    {
+        var color = ImageHelpers.ParseHexColor(snap.ColorHex, _activeColor);
+        ApplyColorToElement(el, snap.ColorHex, color);
+        ApplyFillToElement(el, snap.IsFilled);
+        ApplyStrokeWidthToElement(el, snap.StrokeWidth);
+
+        if (el is System.Windows.Controls.TextBox tb && tb.Tag is AnnotationItemDto dto)
+        {
+            tb.FontSize = snap.FontSize;
+            dto.FontSize = snap.FontSize;
+        }
+
+        UpdateSelectionOutline();
+    }
+
+    private void ApplyTextFromHistory(UIElement el, string text)
+    {
+        if (el is System.Windows.Controls.TextBox tb)
+        {
+            tb.Text = text;
+            if (tb.Tag is AnnotationItemDto dto) dto.Text = text;
+            UpdateSelectionOutline();
+        }
+    }
+
+    private void ApplyMoveDeltaFromHistory(UIElement el, double dx, double dy)
+    {
+        MoveAnnotationElement(el, dx, dy);
+        if (el is System.Windows.Controls.Image blurImg &&
+            blurImg.Tag is AnnotationItemDto blurDto &&
+            blurDto.Tool == AnnotationToolType.Blur)
+        {
+            RefreshBlurBlockPixels(blurImg, blurDto);
+        }
+        UpdateSelectionOutline();
+    }
+
+    private void ApplyCropBitmapFromHistory(BitmapSource bitmap, int shiftX, int shiftY)
+    {
+        if (_isCropMode) ExitCropMode(restoreActiveTool: false);
+        ApplyBaseBitmap(bitmap, shiftX, shiftY);
+        _hasCroppedChanges = true;
+    }
+
+    private void PushAddUndo(UIElement el)
+    {
+        int idx = GetAnnotationIndex(el);
+        if (idx < 0) idx = GetAnnotationCount();
+        _history.Push(new AddMarkAction<UIElement>(
+            el, idx, InsertAnnotationAt, RemoveAnnotationElement, IsHideElement(el)));
+    }
+
+    private void UpdateHistoryButtons()
+    {
+        if (UndoBtn is not null) UndoBtn.IsEnabled = _history.CanUndo;
+        if (RedoBtn is not null) RedoBtn.IsEnabled = _history.CanRedo;
     }
 
     private void ClearAnnotationCanvas()
     {
+        _editingTextBox = null;
+        _editingTextBoxIsNew = false;
+        _dragMoveElement = null;
+        _isSliderGestureActive = false;
+        _sliderGestureElement = null;
+        _sliderGestureBefore = null;
         AnnotationCanvas.Children.Clear();
-        _undoStack.Clear();
-        _redoStack.Clear();
+        _history.Clear();
         _selectionOutlineRect = null;
         SelectElement(null);
     }
 
     private void Undo_Click(object sender, RoutedEventArgs e)
     {
-        if (_undoStack.Count == 0) return;
-        var entry = _undoStack.Pop();
-        if (entry is UIElement el)
+        if (_editingTextBox is not null && AnnotationCanvas.Children.Contains(_editingTextBox))
         {
-            AnnotationCanvas.Children.Remove(el);
-            if (_selectedElement == el) SelectElement(null);
-            _redoStack.Push(el);
+            CommitTextEdit(_editingTextBox);
         }
-        else if (entry is CropHistoryEntry crop)
-        {
-            if (_isCropMode) ExitCropMode(restoreActiveTool: false);
-            ApplyBaseBitmap(crop.OldBitmap, crop.OffsetX, crop.OffsetY);
-            _hasCroppedChanges = true;
-            _redoStack.Push(crop);
-        }
+        _history.Undo();
     }
 
     private void Redo_Click(object sender, RoutedEventArgs e)
     {
-        if (_redoStack.Count == 0) return;
-        var entry = _redoStack.Pop();
-        if (entry is UIElement el)
+        if (_editingTextBox is not null && AnnotationCanvas.Children.Contains(_editingTextBox))
         {
-            if (!AnnotationCanvas.Children.Contains(el))
-            {
-                AnnotationCanvas.Children.Add(el);
-            }
-            _undoStack.Push(el);
+            CommitTextEdit(_editingTextBox);
         }
-        else if (entry is CropHistoryEntry crop)
-        {
-            if (_isCropMode) ExitCropMode(restoreActiveTool: false);
-            ApplyBaseBitmap(crop.NewBitmap, -crop.OffsetX, -crop.OffsetY);
-            _hasCroppedChanges = true;
-            _undoStack.Push(crop);
-        }
+        _history.Redo();
     }
 
     private void ClearAnnotations_Click(object sender, RoutedEventArgs e)
     {
-        ClearAnnotationCanvas();
+        if (_editingTextBox is not null && AnnotationCanvas.Children.Contains(_editingTextBox))
+        {
+            CommitTextEdit(_editingTextBox);
+        }
+
+        var snapshot = GetAnnotationList();
+        if (snapshot.Count == 0) return;
+
+        bool hadHide = snapshot.Any(IsHideElement);
+        foreach (var el in snapshot)
+        {
+            AnnotationCanvas.Children.Remove(el);
+        }
+        SelectElement(null);
+
+        _history.Push(new ClearMarksAction<UIElement>(
+            snapshot, InsertAnnotationAt, RemoveAnnotationElement, hadHide));
     }
 
     // --- Interactive Crop ---
@@ -1462,6 +1747,10 @@ public partial class EditorWindow : Window
         }
 
         _isCropMode = true;
+        if (_editingTextBox is not null && AnnotationCanvas.Children.Contains(_editingTextBox))
+        {
+            CommitTextEdit(_editingTextBox);
+        }
         SelectElement(null);
 
         ToolSelect.IsChecked = false;
@@ -1683,8 +1972,9 @@ public partial class EditorWindow : Window
         var materialized = new WriteableBitmap(cropped);
         materialized.Freeze();
 
-        _undoStack.Push(new CropHistoryEntry(oldBitmap, materialized, x, y));
-        _redoStack.Clear();
+        bool hadHide = GetAnnotationList().Any(IsHideElement);
+        _history.Push(new CropImageAction<BitmapSource>(
+            oldBitmap, materialized, x, y, ApplyCropBitmapFromHistory, hadHide));
 
         _hasCroppedChanges = true;
         ExitCropMode();
