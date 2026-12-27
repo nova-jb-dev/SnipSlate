@@ -96,6 +96,13 @@ public sealed class CaptureDayGroupViewModel
     public required List<CarouselCardViewModel> Items { get; init; }
 }
 
+public enum ActiveWindowView
+{
+    Editor,
+    Library,
+    Settings
+}
+
 public partial class EditorWindow : Window, IDisposable
 {
     public static readonly DependencyProperty CarouselOrientationProperty =
@@ -167,6 +174,8 @@ public partial class EditorWindow : Window, IDisposable
     private readonly CaptureStorageService _storage;
     private readonly AnnotationPersistenceService _annotations;
     private readonly ThumbnailCacheService _thumbnailCache = new();
+    private readonly PendingDeleteManager _pendingDeletes;
+    private readonly DispatcherTimer _pendingDeleteTimer;
     private readonly Action _triggerPhotoCapture;
     private readonly Action _triggerVideoCapture;
     private readonly Action _openSettingsAction;
@@ -175,6 +184,7 @@ public partial class EditorWindow : Window, IDisposable
     private bool _isNcMaxButtonPressed;
     private CancellationTokenSource? _thumbLoadCts;
     private bool _disposed;
+    private ActiveWindowView _activeView = ActiveWindowView.Editor;
 
     private string? _currentFilePath;
     private MediaKind? _currentKind;
@@ -242,6 +252,14 @@ public partial class EditorWindow : Window, IDisposable
             ? fe.Margin
             : new Thickness(double.NaN);
     internal double CapturesListHeightForTesting => CarouselScrollViewer.ActualHeight;
+    internal ActiveWindowView ActiveViewForTesting => _activeView;
+    internal LibraryView LibraryViewForTesting => LibraryViewHost;
+    internal PendingDeleteManager PendingDeletesForTesting => _pendingDeletes;
+    internal bool IsUndoToastVisibleForTesting => ToastBanner.Visibility == Visibility.Visible && ToastUndoBtn.Visibility == Visibility.Visible;
+    internal void OpenLibraryViewForTesting() => ShowLibraryView();
+    internal void BackToEditorForTesting() => SetActiveView(ActiveWindowView.Editor);
+    internal void DeleteCaptureForTesting(string path) => DeleteCaptureFile(path);
+    internal void UndoPendingDeleteForTesting() => ToastUndo_Click(this, new RoutedEventArgs());
     internal IReadOnlyList<UIElement> GetAnnotationsForTesting() => GetAnnotationList();
 
     internal TextBox CreateTextMarkForTesting(Point pos)
@@ -345,16 +363,42 @@ public partial class EditorWindow : Window, IDisposable
         Action triggerPhotoCapture,
         Action triggerVideoCapture,
         Action openSettingsAction,
-        AnnotationPersistenceService? annotations = null)
+        AnnotationPersistenceService? annotations = null,
+        PendingDeleteManager? pendingDeletes = null)
     {
         InitializeComponent();
         Win32Native.EnableDarkTitleBar(this);
         _settings = settings;
         _storage = storage;
         _annotations = annotations ?? new AnnotationPersistenceService();
+        _pendingDeletes = pendingDeletes ?? PendingDeleteManager.CreateDefault(_annotations, _thumbnailCache, _settings);
         _triggerPhotoCapture = triggerPhotoCapture;
         _triggerVideoCapture = triggerVideoCapture;
         _openSettingsAction = openSettingsAction;
+
+        _pendingDeleteTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _pendingDeleteTimer.Tick += (_, _) =>
+        {
+            var committed = _pendingDeletes.CommitExpired();
+            if (committed.Count > 0 && !_pendingDeletes.HasPending)
+            {
+                _pendingDeleteTimer.Stop();
+                if (ToastUndoBtn.Visibility == Visibility.Visible)
+                {
+                    ToastBanner.Visibility = Visibility.Collapsed;
+                    ToastUndoBtn.Visibility = Visibility.Collapsed;
+                }
+            }
+        };
+
+        LibraryViewHost.Configure(_storage, _thumbnailCache, _pendingDeletes);
+        LibraryViewHost.CaptureOpened += path =>
+        {
+            LoadFile(path);
+            SetActiveView(ActiveWindowView.Editor);
+        };
+        LibraryViewHost.CaptureCopyRequested += CopyFileToClipboard;
+        LibraryViewHost.CaptureDeleteRequested += DeleteCaptureFile;
 
         _colorSwatches = new[] { SwatchRed, SwatchOrange, SwatchYellow, SwatchGreen, SwatchBlue, SwatchWhite, SwatchBlack };
         _toolButtons = new[] { ToolSelect, ToolCrop, ToolArrow, ToolRectangle, ToolEllipse, ToolLine, ToolPen, ToolHighlighter, ToolText, ToolBlur };
@@ -366,7 +410,11 @@ public partial class EditorWindow : Window, IDisposable
         _toastTimer.Tick += (_, _) =>
         {
             _toastTimer.Stop();
-            ToastBanner.Visibility = Visibility.Collapsed;
+            if (!_pendingDeletes.HasPending || ToastUndoBtn.Visibility != Visibility.Visible)
+            {
+                ToastBanner.Visibility = Visibility.Collapsed;
+                ToastUndoBtn.Visibility = Visibility.Collapsed;
+            }
         };
 
         ApplyPersistedPreferences();
@@ -569,9 +617,10 @@ public partial class EditorWindow : Window, IDisposable
 
     public void LoadFile(string filePath)
     {
-        if (!File.Exists(filePath)) return;
+        if (!File.Exists(filePath) || _pendingDeletes.IsPending(filePath)) return;
         if (string.Equals(filePath, _currentFilePath, StringComparison.OrdinalIgnoreCase) && _loadedBitmap is not null)
         {
+            SetActiveView(ActiveWindowView.Editor);
             return;
         }
 
@@ -583,6 +632,7 @@ public partial class EditorWindow : Window, IDisposable
             EnsureVisibleForSaveError();
             return;
         }
+        SetActiveView(ActiveWindowView.Editor);
         if (_isCropMode) ExitCropMode(restoreActiveTool: false);
         _hasCroppedChanges = false;
         StopVideoPlayback();
@@ -669,7 +719,9 @@ public partial class EditorWindow : Window, IDisposable
         _thumbLoadCts = new CancellationTokenSource();
         var ct = _thumbLoadCts.Token;
 
-        var recent = _storage.GetRecentItems();
+        var recent = _storage.GetRecentItems()
+            .Where(i => !_pendingDeletes.IsPending(i.FilePath))
+            .ToList();
         var grouped = CaptureGrouping.GroupNewestFirst(recent, DateTime.Now);
         int decodeWidth = _settings.Current.CarouselOnSide ? 296 : 236;
 
@@ -1077,6 +1129,7 @@ public partial class EditorWindow : Window, IDisposable
 
     private void EditorWindow_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (_activeView != ActiveWindowView.Editor) return;
         if (IsActivelyTypingInTextBox()) return;
 
         if (_isCropMode)
@@ -1203,6 +1256,7 @@ public partial class EditorWindow : Window, IDisposable
         if (_isCropMode) ExitCropMode(restoreActiveTool: false);
         _hasCroppedChanges = false;
         StopVideoPlayback();
+        FlushPendingDeletes();
         Hide();
     }
 
@@ -2680,12 +2734,116 @@ public partial class EditorWindow : Window, IDisposable
 
     private void DismissSaveError_Click(object sender, RoutedEventArgs e) => ClearSaveError();
 
-    private void ShowToast(string message)
+    private void ShowToast(string message, bool showUndo = false, int durationMs = 2200)
     {
         ToastText.Text = message;
+        ToastUndoBtn.Visibility = showUndo ? Visibility.Visible : Visibility.Collapsed;
+        ToastBanner.IsHitTestVisible = showUndo;
         ToastBanner.Visibility = Visibility.Visible;
         _toastTimer.Stop();
+        _toastTimer.Interval = TimeSpan.FromMilliseconds(durationMs);
         _toastTimer.Start();
+    }
+
+    private void FlushPendingDeletes()
+    {
+        _pendingDeleteTimer.Stop();
+        _pendingDeletes.FlushAll();
+        if (ToastUndoBtn.Visibility == Visibility.Visible)
+        {
+            ToastBanner.Visibility = Visibility.Collapsed;
+            ToastUndoBtn.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void ToastUndo_Click(object sender, RoutedEventArgs e)
+    {
+        var restored = _pendingDeletes.TryUndoLast();
+        if (restored is null) return;
+
+        if (!_pendingDeletes.HasPending)
+        {
+            _pendingDeleteTimer.Stop();
+            ToastBanner.Visibility = Visibility.Collapsed;
+            ToastUndoBtn.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            ShowToast("Deleted", showUndo: true, durationMs: (int)PendingDeleteManager.DefaultUndoWindow.TotalMilliseconds);
+        }
+
+        RefreshCarousel();
+        if (_activeView == ActiveWindowView.Library)
+        {
+            LibraryViewHost.RefreshItems();
+        }
+        else if (restored.WasActiveInEditor && File.Exists(restored.FilePath))
+        {
+            LoadFile(restored.FilePath);
+        }
+    }
+
+    public void SetActiveView(ActiveWindowView view)
+    {
+        _activeView = view;
+
+        bool isEditor = view == ActiveWindowView.Editor;
+        bool isLibrary = view == ActiveWindowView.Library;
+        bool isSettings = view == ActiveWindowView.Settings;
+
+        BodyGrid.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
+        LibraryViewHost.Visibility = isLibrary ? Visibility.Visible : Visibility.Collapsed;
+        SettingsViewSlot.Visibility = isSettings ? Visibility.Visible : Visibility.Collapsed;
+
+        BackToEditorBtn.Visibility = isEditor ? Visibility.Collapsed : Visibility.Visible;
+        NewPhotoBtn.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
+        NewVideoBtn.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
+        TitleFileNameText.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
+
+        OpenFileExplorerBtn.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
+        SaveCopyBtn.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
+        CopyPrimaryBtn.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
+        LibraryOpenFolderBtn.Visibility = isLibrary ? Visibility.Visible : Visibility.Collapsed;
+        SettingsBtn.Visibility = isSettings ? Visibility.Collapsed : Visibility.Visible;
+
+        if (isLibrary)
+        {
+            LibraryViewHost.RefreshItems();
+            Title = "SnipSlate — Library";
+        }
+        else if (isSettings)
+        {
+            Title = "SnipSlate — Settings";
+        }
+        else
+        {
+            LibraryViewHost.CancelThumbnailLoads();
+            RefreshCarousel();
+            Title = string.IsNullOrWhiteSpace(_currentFilePath)
+                ? "SnipSlate"
+                : $"SnipSlate — {System.IO.Path.GetFileName(_currentFilePath)}";
+        }
+    }
+
+    public bool ShowLibraryView()
+    {
+        if (!PersistCurrentImageState())
+        {
+            EnsureVisibleForSaveError();
+            return false;
+        }
+        SetActiveView(ActiveWindowView.Library);
+        return true;
+    }
+
+    private void BackToEditor_Click(object sender, RoutedEventArgs e)
+    {
+        SetActiveView(ActiveWindowView.Editor);
+    }
+
+    private void OpenFolder_Click(object sender, RoutedEventArgs e)
+    {
+        _storage.OpenScreenshotsFolderInExplorer();
     }
 
     // --- Selection Corners (Reusable CornerBracketOverlay) ---
@@ -3658,15 +3816,10 @@ public partial class EditorWindow : Window, IDisposable
 
     private void DeleteCaptureFile(string targetPath)
     {
-        if (string.IsNullOrWhiteSpace(targetPath) || !File.Exists(targetPath)) return;
-
-        var confirm = MessageBox.Show(
-            $"Delete {System.IO.Path.GetFileName(targetPath)}?",
-            "SnipSlate",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Question);
-
-        if (confirm != MessageBoxResult.Yes) return;
+        if (string.IsNullOrWhiteSpace(targetPath) || !File.Exists(targetPath) || _pendingDeletes.IsPending(targetPath))
+        {
+            return;
+        }
 
         bool isActive = string.Equals(targetPath, _currentFilePath, StringComparison.OrdinalIgnoreCase);
         if (isActive)
@@ -3682,17 +3835,27 @@ public partial class EditorWindow : Window, IDisposable
             ClearAnnotationCanvas();
         }
 
-        try { File.Delete(targetPath); } catch { }
-        _thumbnailCache.InvalidatePath(targetPath);
-        _annotations.DeleteSidecarFiles(targetPath);
-        _settings.RemoveRecentFile(targetPath);
+        // Touch nothing on disk until the 6-second undo window expires (or window closes to tray / app exits)
+        _pendingDeletes.QueueDelete(targetPath, wasActiveInEditor: isActive);
+        _pendingDeleteTimer.Start();
+        ShowToast("Deleted", showUndo: true, durationMs: (int)PendingDeleteManager.DefaultUndoWindow.TotalMilliseconds);
 
         if (isActive)
         {
-            var next = _storage.GetRecentItems(1).FirstOrDefault();
+            var next = _storage.GetRecentItems()
+                .FirstOrDefault(i => !_pendingDeletes.IsPending(i.FilePath));
             if (next is not null)
             {
-                LoadFile(next.FilePath);
+                if (_activeView == ActiveWindowView.Editor)
+                {
+                    LoadFile(next.FilePath);
+                }
+                else
+                {
+                    var prevView = _activeView;
+                    LoadFile(next.FilePath);
+                    SetActiveView(prevView);
+                }
             }
             else
             {
@@ -3700,7 +3863,10 @@ public partial class EditorWindow : Window, IDisposable
                 VideoPlayerPanel.Visibility = Visibility.Collapsed;
                 EmptyStatePanel.Visibility = Visibility.Visible;
                 TitleFileNameText.Text = string.Empty;
-                Title = "SnipSlate";
+                if (_activeView == ActiveWindowView.Editor)
+                {
+                    Title = "SnipSlate";
+                }
                 UpdateOptionsRowUi();
                 RefreshCarousel();
             }
@@ -3708,6 +3874,11 @@ public partial class EditorWindow : Window, IDisposable
         else
         {
             RefreshCarousel();
+        }
+
+        if (_activeView == ActiveWindowView.Library)
+        {
+            LibraryViewHost.RefreshItems();
         }
     }
 
@@ -3868,6 +4039,14 @@ public partial class EditorWindow : Window, IDisposable
     private void CarouselCopy_Click(object sender, RoutedEventArgs e)
     {
         var path = GetCarouselPathFromMenuItem(sender);
+        if (!string.IsNullOrWhiteSpace(path))
+        {
+            CopyFileToClipboard(path);
+        }
+    }
+
+    private void CopyFileToClipboard(string path)
+    {
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return;
 
         if (string.Equals(path, _currentFilePath, StringComparison.OrdinalIgnoreCase))
@@ -3881,13 +4060,13 @@ public partial class EditorWindow : Window, IDisposable
         {
             var bmp = ImageHelpers.LoadBitmapImageUnlocked(path);
             Clipboard.SetImage(bmp);
-            ShowToast("Copied image");
+            ShowToast("Copied");
         }
         else
         {
             var list = new System.Collections.Specialized.StringCollection { path };
             Clipboard.SetFileDropList(list);
-            ShowToast("Video copied");
+            ShowToast("Copied");
         }
     }
 
@@ -3944,20 +4123,7 @@ public partial class EditorWindow : Window, IDisposable
 
     private void OpenLibrary_Click(object sender, RoutedEventArgs e)
     {
-        if (!PersistCurrentImageState())
-        {
-            EnsureVisibleForSaveError();
-            return;
-        }
-        var lib = new LibraryWindow(_storage) { Owner = this };
-        if (lib.ShowDialog() == true && !string.IsNullOrWhiteSpace(lib.SelectedFilePath))
-        {
-            LoadFile(lib.SelectedFilePath);
-        }
-        else
-        {
-            RefreshCarousel();
-        }
+        ShowLibraryView();
     }
 
     private void NewPhotoBtn_Click(object sender, RoutedEventArgs e) => _triggerPhotoCapture();
@@ -3970,7 +4136,10 @@ public partial class EditorWindow : Window, IDisposable
         _disposed = true;
         _videoTimer.Stop();
         _toastTimer.Stop();
+        _pendingDeleteTimer.Stop();
         StopVideoPlayback();
+        FlushPendingDeletes();
+        LibraryViewHost.CancelThumbnailLoads();
         var cts = _thumbLoadCts;
         _thumbLoadCts = null;
         if (cts is not null)

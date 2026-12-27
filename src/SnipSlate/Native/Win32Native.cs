@@ -291,6 +291,104 @@ public static class Win32Native
     [DllImport("dwmapi.dll")]
     public static extern int DwmFlush();
 
+    private const uint FO_DELETE = 0x0003;
+    private const ushort FOF_SILENT = 0x0004;
+    private const ushort FOF_NOCONFIRMATION = 0x0010;
+    private const ushort FOF_ALLOWUNDO = 0x0040;
+    private const ushort FOF_NOERRORUI = 0x0400;
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct SHFILEOPSTRUCT64
+    {
+        public IntPtr hwnd;
+        public uint wFunc;
+        public string pFrom;
+        public string? pTo;
+        public ushort fFlags;
+        [MarshalAs(UnmanagedType.Bool)]
+        public bool fAnyOperationsAborted;
+        public IntPtr hNameMappings;
+        public string? lpszProgressTitle;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode, Pack = 1)]
+    private struct SHFILEOPSTRUCT32
+    {
+        public IntPtr hwnd;
+        public uint wFunc;
+        public string pFrom;
+        public string? pTo;
+        public ushort fFlags;
+        [MarshalAs(UnmanagedType.Bool)]
+        public bool fAnyOperationsAborted;
+        public IntPtr hNameMappings;
+        public string? lpszProgressTitle;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, EntryPoint = "SHFileOperationW")]
+    private static extern int SHFileOperation64(ref SHFILEOPSTRUCT64 lpFileOp);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, EntryPoint = "SHFileOperationW")]
+    private static extern int SHFileOperation32(ref SHFILEOPSTRUCT32 lpFileOp);
+
+    /// <summary>
+    /// Sends a file to the Windows Recycle Bin without confirmation UI.
+    /// Falls back to permanent delete only if the shell operation fails and the file still exists.
+    /// </summary>
+    public static void SendFileToRecycleBin(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || !System.IO.File.Exists(filePath)) return;
+
+        ushort flags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI;
+        string doubleNullPath = filePath + "\0\0";
+
+        try
+        {
+            int result;
+            if (IntPtr.Size == 8)
+            {
+                var op = new SHFILEOPSTRUCT64
+                {
+                    wFunc = FO_DELETE,
+                    pFrom = doubleNullPath,
+                    fFlags = flags
+                };
+                result = SHFileOperation64(ref op);
+            }
+            else
+            {
+                var op = new SHFILEOPSTRUCT32
+                {
+                    wFunc = FO_DELETE,
+                    pFrom = doubleNullPath,
+                    fFlags = flags
+                };
+                result = SHFileOperation32(ref op);
+            }
+
+            if (result == 0 || !System.IO.File.Exists(filePath))
+            {
+                return;
+            }
+        }
+        catch
+        {
+            // Fall through to File.Delete fallback
+        }
+
+        try
+        {
+            if (System.IO.File.Exists(filePath))
+            {
+                System.IO.File.Delete(filePath);
+            }
+        }
+        catch
+        {
+            // Ignore locked file errors during cleanup
+        }
+    }
+
     public static void SetWindowTransitionsDisabled(IntPtr hwnd, bool disabled)
     {
         if (hwnd == IntPtr.Zero) return;

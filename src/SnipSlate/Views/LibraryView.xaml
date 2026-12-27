@@ -1,0 +1,266 @@
+<UserControl x:Class="SnipSlate.Views.LibraryView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{DynamicResource StageBrush}"
+             Foreground="{DynamicResource TextBrush}"
+             FontFamily="Segoe UI"
+             FontSize="13">
+    <UserControl.Resources>
+        <!-- Library card thumbnail button with reusable CornerBracketOverlay on hover/focus (inset 6 px so never clipped) -->
+        <Style x:Key="LibraryThumbButtonStyle" TargetType="Button">
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border Width="220" Height="130"
+                                    Margin="6"
+                                    Background="{DynamicResource RaisedBrush}"
+                                    ClipToBounds="True"
+                                    SnapsToDevicePixels="True">
+                                <ContentPresenter/>
+                            </Border>
+                            <ContentControl x:Name="HoverCorners"
+                                            Template="{StaticResource CornerBracketOverlay}"
+                                            Margin="0"
+                                            Visibility="Collapsed"
+                                            IsHitTestVisible="False"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="HoverCorners" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="HoverCorners" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="LibraryCardIconBtnStyle" TargetType="Button" BasedOn="{StaticResource GhostButtonStyle}">
+            <Setter Property="Width" Value="28"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+        </Style>
+    </UserControl.Resources>
+
+    <ScrollViewer x:Name="LibraryScrollViewer"
+                  HorizontalScrollBarVisibility="Disabled"
+                  VerticalScrollBarVisibility="Auto"
+                  Padding="32,28,32,64">
+        <StackPanel>
+            <!-- Header: Library title + Search input + Filter pills -->
+            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,30">
+                <TextBlock Text="Library"
+                           FontSize="26"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextBrush}"
+                           VerticalAlignment="Center"
+                           Margin="0,0,28,8"/>
+
+                <!-- Search input with placeholder -->
+                <Grid Width="320" Height="36" Margin="0,0,20,8" VerticalAlignment="Center">
+                    <TextBox x:Name="SearchBox"
+                             Height="36"
+                             Padding="12,0"
+                             VerticalContentAlignment="Center"
+                             Background="{DynamicResource BarBrush}"
+                             BorderBrush="{DynamicResource MutedBrush}"
+                             BorderThickness="1"
+                             FontSize="13"
+                             TextChanged="SearchBox_TextChanged"
+                             AutomationProperties.Name="Search captures"/>
+                    <TextBlock x:Name="SearchPlaceholder"
+                               Text="Search by name or day"
+                               Foreground="{DynamicResource MutedBrush}"
+                               FontSize="13"
+                               Margin="13,0,12,0"
+                               VerticalAlignment="Center"
+                               IsHitTestVisible="False"/>
+                </Grid>
+
+                <!-- All / Photos / Videos filter group -->
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,8">
+                    <ToggleButton x:Name="FilterAllBtn"
+                                  Content="All"
+                                  IsChecked="True"
+                                  Click="FilterAll_Click"
+                                  Style="{StaticResource SegmentedOptionStyle}"
+                                  Margin="0,0,2,0"
+                                  AutomationProperties.Name="Show all captures"/>
+                    <ToggleButton x:Name="FilterPhotosBtn"
+                                  Content="Photos"
+                                  Click="FilterPhotos_Click"
+                                  Style="{StaticResource SegmentedOptionStyle}"
+                                  Margin="0,0,2,0"
+                                  AutomationProperties.Name="Show photos only"/>
+                    <ToggleButton x:Name="FilterVideosBtn"
+                                  Content="Videos"
+                                  Click="FilterVideos_Click"
+                                  Style="{StaticResource SegmentedOptionStyle}"
+                                  AutomationProperties.Name="Show videos only"/>
+                </StackPanel>
+            </WrapPanel>
+
+            <!-- Day-grouped capture cards -->
+            <ItemsControl x:Name="GroupsItemsControl">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal"/>
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel Margin="0,0,40,34">
+                            <TextBlock Text="{Binding Header}"
+                                       FontSize="15"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextBrush}"
+                                       Margin="6,0,0,8"/>
+
+                            <ItemsControl ItemsSource="{Binding Items}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel Orientation="Horizontal"/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Width="232" Margin="0,0,4,18">
+                                            <Button Style="{StaticResource LibraryThumbButtonStyle}"
+                                                    Click="CardOpen_Click"
+                                                    Tag="{Binding FilePath}"
+                                                    ToolTip="{Binding FileName}"
+                                                    AutomationProperties.Name="{Binding OpenLabel}">
+                                                <Grid>
+                                                    <Image Source="{Binding Thumbnail}"
+                                                           Stretch="UniformToFill"
+                                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                                           Visibility="{Binding ThumbnailVisibility}"/>
+
+                                                    <!-- Fallback video icon -->
+                                                    <Viewbox Width="28" Height="28"
+                                                             HorizontalAlignment="Center"
+                                                             VerticalAlignment="Center"
+                                                             Visibility="{Binding VideoFallbackVisibility}">
+                                                        <Canvas Width="20" Height="20">
+                                                            <Path Data="{StaticResource IconVideo}"
+                                                                  Stroke="{DynamicResource MutedBrush}"
+                                                                  StrokeThickness="1.6"
+                                                                  StrokeStartLineCap="Round"
+                                                                  StrokeEndLineCap="Round"
+                                                                  StrokeLineJoin="Round"
+                                                                  Fill="Transparent"/>
+                                                        </Canvas>
+                                                    </Viewbox>
+
+                                                    <!-- Video duration badge -->
+                                                    <Border HorizontalAlignment="Left"
+                                                            VerticalAlignment="Bottom"
+                                                            Margin="8"
+                                                            Padding="8,3"
+                                                            CornerRadius="4"
+                                                            Background="#FF0A0D14"
+                                                            Visibility="{Binding DurationBadgeVisibility}">
+                                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <Path Data="M 0 0 L 8 5 L 0 10 Z"
+                                                                  Fill="{DynamicResource RecordBrush}"
+                                                                  Width="8" Height="10"
+                                                                  Margin="0,0,6,0"
+                                                                  VerticalAlignment="Center"/>
+                                                            <TextBlock Text="{Binding DurationText}"
+                                                                       Foreground="#FFFFFFFF"
+                                                                       FontSize="12"
+                                                                       VerticalAlignment="Center"/>
+                                                        </StackPanel>
+                                                    </Border>
+                                                </Grid>
+                                            </Button>
+
+                                            <!-- Time + Copy / Delete icons -->
+                                            <Grid Margin="6,2,6,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+
+                                                <TextBlock Grid.Column="0"
+                                                           Text="{Binding TimeLabel}"
+                                                           FontSize="14"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource TextBrush}"
+                                                           VerticalAlignment="Center"/>
+
+                                                <Button Grid.Column="1"
+                                                        Style="{StaticResource LibraryCardIconBtnStyle}"
+                                                        Click="CardCopy_Click"
+                                                        Tag="{Binding FilePath}"
+                                                        ToolTip="Copy"
+                                                        AutomationProperties.Name="{Binding CopyLabel}">
+                                                    <Viewbox Width="16" Height="16">
+                                                        <Canvas Width="20" Height="20">
+                                                            <Path Data="{StaticResource IconCopy}" Style="{StaticResource IconPathStyle}"/>
+                                                        </Canvas>
+                                                    </Viewbox>
+                                                </Button>
+
+                                                <Button Grid.Column="2"
+                                                        Style="{StaticResource LibraryCardIconBtnStyle}"
+                                                        Click="CardDelete_Click"
+                                                        Tag="{Binding FilePath}"
+                                                        ToolTip="Delete"
+                                                        AutomationProperties.Name="{Binding DeleteLabel}">
+                                                    <Viewbox Width="16" Height="16">
+                                                        <Canvas Width="20" Height="20">
+                                                            <Path Data="{StaticResource IconDelete}" Style="{StaticResource IconPathStyle}"/>
+                                                        </Canvas>
+                                                    </Viewbox>
+                                                </Button>
+                                            </Grid>
+
+                                            <TextBlock Text="{Binding FileName}"
+                                                       Foreground="{DynamicResource MutedBrush}"
+                                                       FontSize="12"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Margin="6,0,6,0"
+                                                       ToolTip="{Binding FileName}"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <!-- Empty state when search/filter finds nothing -->
+            <StackPanel x:Name="EmptyResultsPanel"
+                        Visibility="Collapsed"
+                        HorizontalAlignment="Left"
+                        Margin="0,8,0,0">
+                <TextBlock Text="No captures match that. Try a day, such as &quot;Tuesday&quot;, or part of the file name."
+                           FontSize="15"
+                           Foreground="{DynamicResource TextBrush}"
+                           Margin="0,0,0,12"/>
+                <Button x:Name="ShowEverythingBtn"
+                        Content="Show everything"
+                        Click="ShowEverything_Click"
+                        Height="34"
+                        Padding="12,0"
+                        Background="{DynamicResource TextBrush}"
+                        Foreground="{DynamicResource BarBrush}"
+                        BorderThickness="0"
+                        FontWeight="SemiBold"
+                        HorizontalAlignment="Left"/>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>
