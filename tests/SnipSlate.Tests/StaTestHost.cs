@@ -50,7 +50,6 @@ internal static class StaTestHost
                 {
                     if (Application.Current is null)
                     {
-                        Application.ResourceAssembly = typeof(SnipSlate.App).Assembly;
                         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                         app.Resources.MergedDictionaries.Add(new ResourceDictionary
                         {
