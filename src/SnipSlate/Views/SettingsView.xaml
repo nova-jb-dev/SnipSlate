@@ -1,0 +1,444 @@
+<UserControl x:Class="SnipSlate.Views.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{DynamicResource BarBrush}"
+             Foreground="{DynamicResource TextBrush}"
+             FontFamily="Segoe UI"
+             FontSize="14">
+    <UserControl.Resources>
+        <DataTemplate x:Key="KeycapItemTemplate">
+            <Border Height="26"
+                    Padding="9,0"
+                    Margin="0,0,5,0"
+                    CornerRadius="5"
+                    BorderBrush="{DynamicResource MutedBrush}"
+                    BorderThickness="1,1,1,3"
+                    Background="Transparent"
+                    SnapsToDevicePixels="True">
+                <TextBlock Text="{Binding}"
+                           FontSize="13"
+                           Foreground="{DynamicResource TextBrush}"
+                           VerticalAlignment="Center"/>
+            </Border>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled"
+                  VerticalScrollBarVisibility="Auto"
+                  Padding="32,24,32,36">
+        <StackPanel MaxWidth="860" HorizontalAlignment="Stretch">
+            <!-- Header -->
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,18">
+                <TextBlock Text="Settings"
+                           FontSize="26"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextBrush}"
+                           VerticalAlignment="Bottom"
+                           Margin="0,0,18,0"/>
+                <TextBlock Text="Changes save straight away."
+                           FontSize="14"
+                           Foreground="{DynamicResource MutedBrush}"
+                           VerticalAlignment="Bottom"
+                           Margin="0,0,0,3"/>
+            </StackPanel>
+
+            <!-- Section 1: Shortcuts -->
+            <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,18">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="182"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.Column="0" Text="Shortcuts" FontSize="16" FontWeight="SemiBold" Margin="0,9,32,0" VerticalAlignment="Top"/>
+
+                    <StackPanel Grid.Column="1">
+                        <!-- Take a photo -->
+                        <Grid MinHeight="44" Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="Take a photo" Foreground="{DynamicResource TextBrush}"/>
+                                <TextBlock x:Name="PhotoCtrlQNote"
+                                           Text="Ctrl+Q also closes some programs. It won't reach them while SnipSlate is running."
+                                           FontSize="12.5"
+                                           Foreground="{DynamicResource MutedBrush}"
+                                           TextWrapping="Wrap"
+                                           Margin="0,2,0,0"/>
+                                <TextBlock x:Name="PhotoShortcutError"
+                                           Visibility="Collapsed"
+                                           FontSize="12.5"
+                                           Foreground="{DynamicResource RecordBrush}"
+                                           TextWrapping="Wrap"
+                                           Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <ItemsControl x:Name="PhotoKeycaps"
+                                          Grid.Column="1"
+                                          ItemTemplate="{StaticResource KeycapItemTemplate}"
+                                          VerticalAlignment="Center"
+                                          Margin="0,0,11,0">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                            </ItemsControl>
+                            <Button x:Name="ChangePhotoShortcutBtn"
+                                    Grid.Column="2"
+                                    Content="Change"
+                                    MinWidth="76"
+                                    Click="ChangePhotoShortcut_Click"
+                                    PreviewKeyDown="ShortcutButton_PreviewKeyDown"
+                                    PreviewKeyUp="ShortcutButton_PreviewKeyUp"
+                                    LostKeyboardFocus="ShortcutButton_LostKeyboardFocus"
+                                    Style="{StaticResource OutlinedButtonStyle}"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.Name="Change take a photo shortcut"/>
+                        </Grid>
+
+                        <!-- Record a video -->
+                        <Grid MinHeight="44" Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="Record a video" Foreground="{DynamicResource TextBrush}"/>
+                                <TextBlock x:Name="VideoShortcutError"
+                                           Visibility="Collapsed"
+                                           FontSize="12.5"
+                                           Foreground="{DynamicResource RecordBrush}"
+                                           TextWrapping="Wrap"
+                                           Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <ItemsControl x:Name="VideoKeycaps"
+                                          Grid.Column="1"
+                                          ItemTemplate="{StaticResource KeycapItemTemplate}"
+                                          VerticalAlignment="Center"
+                                          Margin="0,0,11,0">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                            </ItemsControl>
+                            <Button x:Name="ChangeVideoShortcutBtn"
+                                    Grid.Column="2"
+                                    Content="Change"
+                                    MinWidth="76"
+                                    Click="ChangeVideoShortcut_Click"
+                                    PreviewKeyDown="ShortcutButton_PreviewKeyDown"
+                                    PreviewKeyUp="ShortcutButton_PreviewKeyUp"
+                                    LostKeyboardFocus="ShortcutButton_LostKeyboardFocus"
+                                    Style="{StaticResource OutlinedButtonStyle}"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.Name="Change record a video shortcut"/>
+                        </Grid>
+
+                        <!-- Capture every screen, while selecting -->
+                        <Grid MinHeight="44" Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="Capture every screen, while selecting" Foreground="{DynamicResource TextBrush}"/>
+                                <TextBlock x:Name="AllScreensShortcutError"
+                                           Visibility="Collapsed"
+                                           FontSize="12.5"
+                                           Foreground="{DynamicResource RecordBrush}"
+                                           TextWrapping="Wrap"
+                                           Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <ItemsControl x:Name="AllScreensKeycaps"
+                                          Grid.Column="1"
+                                          ItemTemplate="{StaticResource KeycapItemTemplate}"
+                                          VerticalAlignment="Center"
+                                          Margin="0,0,11,0">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                            </ItemsControl>
+                            <Button x:Name="ChangeAllScreensShortcutBtn"
+                                    Grid.Column="2"
+                                    Content="Change"
+                                    MinWidth="76"
+                                    Click="ChangeAllScreensShortcut_Click"
+                                    PreviewKeyDown="ShortcutButton_PreviewKeyDown"
+                                    PreviewKeyUp="ShortcutButton_PreviewKeyUp"
+                                    LostKeyboardFocus="ShortcutButton_LostKeyboardFocus"
+                                    Style="{StaticResource OutlinedButtonStyle}"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.Name="Change capture every screen shortcut"/>
+                        </Grid>
+
+                        <!-- Ask what to do after I select an area -->
+                        <Grid MinHeight="44">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="Ask what to do after I select an area" Foreground="{DynamicResource TextBrush}"/>
+                                <TextBlock Text="Turn this off to take the photo as soon as you let go of the mouse."
+                                           FontSize="12.5"
+                                           Foreground="{DynamicResource MutedBrush}"
+                                           TextWrapping="Wrap"
+                                           Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <CheckBox x:Name="AskAfterSelectSwitch"
+                                      Grid.Column="1"
+                                      Style="{StaticResource PillToggleSwitchStyle}"
+                                      Checked="AskAfterSelectSwitch_Changed"
+                                      Unchecked="AskAfterSelectSwitch_Changed"
+                                      VerticalAlignment="Center"
+                                      AutomationProperties.Name="Ask what to do after I select an area"/>
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Section 2: Saving -->
+            <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,18">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="182"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.Column="0" Text="Saving" FontSize="16" FontWeight="SemiBold" Margin="0,9,32,0" VerticalAlignment="Top"/>
+
+                    <StackPanel Grid.Column="1">
+                        <!-- Save captures to -->
+                        <Grid MinHeight="44" Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="Save captures to" Foreground="{DynamicResource TextBrush}"/>
+                                <TextBlock x:Name="SaveFolderNote"
+                                           FontSize="12.5"
+                                           Foreground="{DynamicResource MutedBrush}"
+                                           TextTrimming="CharacterEllipsis"
+                                           Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <Button x:Name="BrowseFolderBtn"
+                                    Grid.Column="1"
+                                    Content="Browse"
+                                    Click="BrowseFolder_Click"
+                                    Style="{StaticResource OutlinedButtonStyle}"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.Name="Browse save captures folder"/>
+                        </Grid>
+
+                        <!-- Captures shown beside the editor -->
+                        <Grid MinHeight="44">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="Captures shown beside the editor" Foreground="{DynamicResource TextBrush}"/>
+                                <TextBlock Text="Older ones stay in the library."
+                                           FontSize="12.5"
+                                           Foreground="{DynamicResource MutedBrush}"
+                                           Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <TextBox x:Name="CarouselLimitBox"
+                                     Grid.Column="1"
+                                     Width="76"
+                                     Height="34"
+                                     Padding="10,0"
+                                     VerticalContentAlignment="Center"
+                                     Background="Transparent"
+                                     BorderBrush="{DynamicResource MutedBrush}"
+                                     BorderThickness="1"
+                                     FontSize="14"
+                                     TextChanged="CarouselLimitBox_TextChanged"
+                                     LostFocus="CarouselLimitBox_LostFocus"
+                                     VerticalAlignment="Center"
+                                     AutomationProperties.Name="Captures shown beside the editor"/>
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Section 3: Video -->
+            <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,18">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="182"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.Column="0" Text="Video" FontSize="16" FontWeight="SemiBold" Margin="0,9,32,0" VerticalAlignment="Top"/>
+
+                    <StackPanel Grid.Column="1">
+                        <!-- Quality -->
+                        <Grid MinHeight="44" Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="Quality" Foreground="{DynamicResource TextBrush}"/>
+                                <TextBlock x:Name="QualityCrfNote"
+                                           Text="CRF 23"
+                                           FontSize="12.5"
+                                           Foreground="{DynamicResource MutedBrush}"
+                                           Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <ToggleButton x:Name="QualitySmallerBtn" Content="Smaller file" Click="QualitySmaller_Click" Style="{StaticResource SegmentedOptionStyle}" Margin="0,0,2,0"/>
+                                <ToggleButton x:Name="QualityBalancedBtn" Content="Balanced" Click="QualityBalanced_Click" Style="{StaticResource SegmentedOptionStyle}" Margin="0,0,2,0"/>
+                                <ToggleButton x:Name="QualitySharperBtn" Content="Sharper" Click="QualitySharper_Click" Style="{StaticResource SegmentedOptionStyle}"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Frames a second -->
+                        <Grid MinHeight="44" Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="Frames a second" Foreground="{DynamicResource TextBrush}"/>
+                                <TextBlock x:Name="CustomFpsNote"
+                                           Visibility="Collapsed"
+                                           FontSize="12.5"
+                                           Foreground="{DynamicResource MutedBrush}"
+                                           Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <ToggleButton x:Name="Fps15Btn" Content="15" Click="Fps15_Click" Style="{StaticResource SegmentedOptionStyle}" Margin="0,0,2,0"/>
+                                <ToggleButton x:Name="Fps30Btn" Content="30" Click="Fps30_Click" Style="{StaticResource SegmentedOptionStyle}" Margin="0,0,2,0"/>
+                                <ToggleButton x:Name="Fps60Btn" Content="60" Click="Fps60_Click" Style="{StaticResource SegmentedOptionStyle}"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- FFmpeg -->
+                        <Grid MinHeight="44">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="FFmpeg" Foreground="{DynamicResource TextBrush}"/>
+                                <TextBlock x:Name="FfmpegStatusNote"
+                                           Text="Found and ready. SnipSlate uses it to save MP4 files."
+                                           FontSize="12.5"
+                                           Foreground="{DynamicResource MutedBrush}"
+                                           TextWrapping="Wrap"
+                                           Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="GetFfmpegBtn"
+                                        Content="Get it"
+                                        Visibility="Collapsed"
+                                        Click="GetFfmpeg_Click"
+                                        Style="{StaticResource PrimaryAccentButtonStyle}"
+                                        Margin="0,0,8,0"/>
+                                <Button x:Name="ChooseFfmpegBtn"
+                                        Content="Use a different copy"
+                                        Click="ChooseFfmpeg_Click"
+                                        Style="{StaticResource OutlinedButtonStyle}"/>
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Section 4: Layout -->
+            <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,18">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="182"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.Column="0" Text="Layout" FontSize="16" FontWeight="SemiBold" Margin="0,9,32,0" VerticalAlignment="Top"/>
+
+                    <StackPanel Grid.Column="1">
+                        <!-- Tools -->
+                        <Grid MinHeight="44" Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="Tools" VerticalAlignment="Center"/>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <ToggleButton x:Name="ToolsLeftBtn" Content="Left" Click="ToolsLeft_Click" Style="{StaticResource SegmentedOptionStyle}" Margin="0,0,2,0"/>
+                                <ToggleButton x:Name="ToolsTopBtn" Content="Top" Click="ToolsTop_Click" Style="{StaticResource SegmentedOptionStyle}"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Recent captures -->
+                        <Grid MinHeight="44" Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="Recent captures" VerticalAlignment="Center"/>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <ToggleButton x:Name="CapturesRightBtn" Content="Right" Click="CapturesRight_Click" Style="{StaticResource SegmentedOptionStyle}" Margin="0,0,2,0"/>
+                                <ToggleButton x:Name="CapturesBottomBtn" Content="Bottom" Click="CapturesBottom_Click" Style="{StaticResource SegmentedOptionStyle}"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Appearance -->
+                        <Grid MinHeight="44">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="Appearance" VerticalAlignment="Center"/>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <ToggleButton x:Name="ThemeSystemBtn" Content="Match Windows" Click="ThemeSystem_Click" Style="{StaticResource SegmentedOptionStyle}" Margin="0,0,2,0"/>
+                                <ToggleButton x:Name="ThemeDarkBtn" Content="Dark" Click="ThemeDark_Click" Style="{StaticResource SegmentedOptionStyle}" Margin="0,0,2,0"/>
+                                <ToggleButton x:Name="ThemeLightBtn" Content="Light" Click="ThemeLight_Click" Style="{StaticResource SegmentedOptionStyle}"/>
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Section 5: Starting up -->
+            <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,18">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="182"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.Column="0" Text="Starting up" FontSize="16" FontWeight="SemiBold" Margin="0,9,32,0" VerticalAlignment="Top"/>
+
+                    <StackPanel Grid.Column="1">
+                        <Grid MinHeight="44">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="Start with Windows" Foreground="{DynamicResource TextBrush}"/>
+                                <TextBlock Text="Waits in the system tray so your shortcuts always work."
+                                           FontSize="12.5"
+                                           Foreground="{DynamicResource MutedBrush}"
+                                           TextWrapping="Wrap"
+                                           Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <CheckBox x:Name="StartupSwitch"
+                                      Grid.Column="1"
+                                      Style="{StaticResource PillToggleSwitchStyle}"
+                                      Checked="StartupSwitch_Changed"
+                                      Unchecked="StartupSwitch_Changed"
+                                      VerticalAlignment="Center"
+                                      AutomationProperties.Name="Start with Windows"/>
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

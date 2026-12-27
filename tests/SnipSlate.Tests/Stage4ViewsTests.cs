@@ -1,9 +1,12 @@
 using System.ComponentModel;
 using System.IO;
 using System.Windows;
+using System.Windows.Forms;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using SnipSlate.Helpers;
+using SnipSlate.Models;
 using SnipSlate.Services;
 using SnipSlate.Views;
 using Xunit;
@@ -180,6 +183,110 @@ public sealed class Stage4ViewsTests : IDisposable
             Assert.True(closingArgs.Cancel); // hid to tray
             Assert.Contains(img2, committed);
             Assert.False(File.Exists(img2));
+        });
+    }
+
+    [Fact]
+    public void HotkeyKeyMapper_EnforcesCtrlAltExceptFunctionAndPrintScreen_AndProducesGlobalHotkeyNames()
+    {
+        // Bare letter rejected
+        Assert.False(HotkeyKeyMapper.TryBuildGlobalBinding(Key.S, Key.None, ModifierKeys.None, out _, out var err1));
+        Assert.False(string.IsNullOrWhiteSpace(err1));
+
+        // Shift+S without Ctrl/Alt rejected
+        Assert.False(HotkeyKeyMapper.TryBuildGlobalBinding(Key.S, Key.None, ModifierKeys.Shift, out _, out _));
+
+        // Ctrl+Shift+S accepted and parseable by WinForms Keys
+        Assert.True(HotkeyKeyMapper.TryBuildGlobalBinding(Key.S, Key.None, ModifierKeys.Control | ModifierKeys.Shift, out var b1, out _));
+        Assert.NotNull(b1);
+        Assert.True(b1!.Ctrl && b1.Shift && !b1.Alt);
+        Assert.Equal("S", b1.Key);
+        Assert.True(Enum.TryParse<Keys>(b1.Key, true, out var parsedS) && parsedS == Keys.S);
+
+        // Function key F9 without Ctrl/Alt accepted
+        Assert.True(HotkeyKeyMapper.TryBuildGlobalBinding(Key.F9, Key.None, ModifierKeys.None, out var b2, out _));
+        Assert.Equal("F9", b2!.Key);
+        Assert.True(Enum.TryParse<Keys>(b2.Key, true, out var parsedF9) && parsedF9 == Keys.F9);
+
+        // Print Screen (Key.Snapshot) without Ctrl/Alt accepted and parseable by WinForms Keys
+        Assert.True(HotkeyKeyMapper.TryBuildGlobalBinding(Key.Snapshot, Key.None, ModifierKeys.None, out var b3, out _));
+        Assert.Equal("PrintScreen", b3!.Key);
+        Assert.True(Enum.TryParse<Keys>(b3.Key, true, out var parsedPrt) && parsedPrt == Keys.PrintScreen);
+
+        // Alt + SystemKey accepted
+        Assert.True(HotkeyKeyMapper.TryBuildGlobalBinding(Key.System, Key.A, ModifierKeys.Alt, out var b4, out _));
+        Assert.True(b4!.Alt && b4.Key == "A");
+    }
+
+    [Fact]
+    public void SettingsView_ShortcutCapture_CustomVideoValues_AndFfmpegStatusWorkAsSpecified()
+    {
+        StaTestHost.Run(() =>
+        {
+            var settings = new SettingsService(_settingsPath);
+            settings.Current.ScreenshotsDirectory = _screenshotsDir;
+            settings.Current.VideoCrf = 21; // custom non-preset value
+            settings.Current.VideoFps = 24; // custom non-preset value
+            settings.Save();
+
+            int suspendCalls = 0;
+            int applyCalls = 0;
+            bool refuseNextApply = false;
+
+            var view = new SettingsView();
+            view.Configure(
+                settings,
+                suspendHotkeys: () => suspendCalls++,
+                applyHotkeys: (_, _) =>
+                {
+                    applyCalls++;
+                    return refuseNextApply ? (false, true) : (true, true);
+                },
+                onHotkeysChanged: () => { },
+                onLayoutChanged: () => { },
+                onStorageChanged: () => { },
+                resolveFfmpeg: _ => null);
+
+            // Custom CRF 21 & FPS 24 select nothing, show real values, and stay untouched
+            Assert.False(view.AnyQualitySelectedForTesting);
+            Assert.Equal("CRF 21", view.QualityCrfNoteForTesting);
+            Assert.False(view.AnyFpsSelectedForTesting);
+            Assert.Contains("24", view.CustomFpsNoteForTesting);
+            Assert.Equal(21, settings.Current.VideoCrf);
+            Assert.Equal(24, settings.Current.VideoFps);
+
+            // Missing FFmpeg shows Get it button
+            Assert.True(view.IsGetFfmpegVisibleForTesting);
+
+            // Ctrl+Q note visible while photo shortcut is Ctrl+Q
+            Assert.True(view.IsPhotoCtrlQNoteVisibleForTesting);
+
+            // Start listening suspends global hotkeys; Esc cancels and re-registers
+            view.StartListeningForTesting(ShortcutListenSlot.Photo);
+            Assert.Equal(1, suspendCalls);
+            view.HandleCapturedKeyForTesting(Key.Escape, Key.None, ModifierKeys.None);
+            Assert.Equal(ShortcutListenSlot.None, view.ListeningSlotForTesting);
+            Assert.Equal(1, applyCalls);
+
+            // Duplicate with Video shortcut (Ctrl+Shift+Q) is refused inline
+            view.StartListeningForTesting(ShortcutListenSlot.Photo);
+            view.HandleCapturedKeyForTesting(Key.Q, Key.None, ModifierKeys.Control | ModifierKeys.Shift);
+            Assert.Contains("Record a video", view.PhotoErrorTextForTesting);
+            Assert.True(HotkeyKeyMapper.IsDefaultCtrlQ(settings.Current.PhotoHotkey));
+
+            // OS refusal keeps old shortcut and reports inline
+            refuseNextApply = true;
+            view.StartListeningForTesting(ShortcutListenSlot.Photo);
+            view.HandleCapturedKeyForTesting(Key.F10, Key.None, ModifierKeys.None);
+            Assert.Contains("Windows refused", view.PhotoErrorTextForTesting);
+            Assert.True(HotkeyKeyMapper.IsDefaultCtrlQ(settings.Current.PhotoHotkey));
+
+            // Print Screen on KeyUp succeeds, saves immediately, and hides the Ctrl+Q note
+            refuseNextApply = false;
+            view.StartListeningForTesting(ShortcutListenSlot.Photo);
+            view.HandleCapturedKeyForTesting(Key.Snapshot, Key.None, ModifierKeys.None, isKeyUp: true);
+            Assert.Equal("PrintScreen", settings.Current.PhotoHotkey.Key);
+            Assert.False(view.IsPhotoCtrlQNoteVisibleForTesting);
         });
     }
 

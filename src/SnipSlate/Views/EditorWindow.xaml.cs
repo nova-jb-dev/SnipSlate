@@ -254,9 +254,11 @@ public partial class EditorWindow : Window, IDisposable
     internal double CapturesListHeightForTesting => CarouselScrollViewer.ActualHeight;
     internal ActiveWindowView ActiveViewForTesting => _activeView;
     internal LibraryView LibraryViewForTesting => LibraryViewHost;
+    internal SettingsView SettingsViewForTesting => SettingsViewHost;
     internal PendingDeleteManager PendingDeletesForTesting => _pendingDeletes;
     internal bool IsUndoToastVisibleForTesting => ToastBanner.Visibility == Visibility.Visible && ToastUndoBtn.Visibility == Visibility.Visible;
     internal void OpenLibraryViewForTesting() => ShowLibraryView();
+    internal void OpenSettingsViewForTesting() => ShowSettingsView();
     internal void BackToEditorForTesting() => SetActiveView(ActiveWindowView.Editor);
     internal void DeleteCaptureForTesting(string path) => DeleteCaptureFile(path);
     internal void UndoPendingDeleteForTesting() => ToastUndo_Click(this, new RoutedEventArgs());
@@ -364,7 +366,9 @@ public partial class EditorWindow : Window, IDisposable
         Action triggerVideoCapture,
         Action openSettingsAction,
         AnnotationPersistenceService? annotations = null,
-        PendingDeleteManager? pendingDeletes = null)
+        PendingDeleteManager? pendingDeletes = null,
+        Action? suspendHotkeys = null,
+        Func<HotkeyBinding, HotkeyBinding, (bool PhotoOk, bool VideoOk)>? applyHotkeys = null)
     {
         InitializeComponent();
         Win32Native.EnableDarkTitleBar(this);
@@ -399,6 +403,21 @@ public partial class EditorWindow : Window, IDisposable
         };
         LibraryViewHost.CaptureCopyRequested += CopyFileToClipboard;
         LibraryViewHost.CaptureDeleteRequested += DeleteCaptureFile;
+
+        SettingsViewHost.Configure(
+            _settings,
+            suspendHotkeys ?? (() => { }),
+            applyHotkeys ?? ((_, _) => (true, true)),
+            RefreshHotkeyLabels,
+            ApplyLayoutFromSettings,
+            () =>
+            {
+                RefreshCarousel();
+                if (_activeView == ActiveWindowView.Library)
+                {
+                    LibraryViewHost.RefreshItems();
+                }
+            });
 
         _colorSwatches = new[] { SwatchRed, SwatchOrange, SwatchYellow, SwatchGreen, SwatchBlue, SwatchWhite, SwatchBlack };
         _toolButtons = new[] { ToolSelect, ToolCrop, ToolArrow, ToolRectangle, ToolEllipse, ToolLine, ToolPen, ToolHighlighter, ToolText, ToolBlur };
@@ -1256,6 +1275,7 @@ public partial class EditorWindow : Window, IDisposable
         if (_isCropMode) ExitCropMode(restoreActiveTool: false);
         _hasCroppedChanges = false;
         StopVideoPlayback();
+        SettingsViewHost.CancelListening();
         FlushPendingDeletes();
         Hide();
     }
@@ -2785,6 +2805,11 @@ public partial class EditorWindow : Window, IDisposable
 
     public void SetActiveView(ActiveWindowView view)
     {
+        if (_activeView == ActiveWindowView.Settings && view != ActiveWindowView.Settings)
+        {
+            SettingsViewHost.CancelListening();
+        }
+
         _activeView = view;
 
         bool isEditor = view == ActiveWindowView.Editor;
@@ -2793,7 +2818,7 @@ public partial class EditorWindow : Window, IDisposable
 
         BodyGrid.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
         LibraryViewHost.Visibility = isLibrary ? Visibility.Visible : Visibility.Collapsed;
-        SettingsViewSlot.Visibility = isSettings ? Visibility.Visible : Visibility.Collapsed;
+        SettingsViewHost.Visibility = isSettings ? Visibility.Visible : Visibility.Collapsed;
 
         BackToEditorBtn.Visibility = isEditor ? Visibility.Collapsed : Visibility.Visible;
         NewPhotoBtn.Visibility = isEditor ? Visibility.Visible : Visibility.Collapsed;
@@ -2813,6 +2838,7 @@ public partial class EditorWindow : Window, IDisposable
         }
         else if (isSettings)
         {
+            SettingsViewHost.ReloadFromSettings();
             Title = "SnipSlate — Settings";
         }
         else
@@ -2833,6 +2859,17 @@ public partial class EditorWindow : Window, IDisposable
             return false;
         }
         SetActiveView(ActiveWindowView.Library);
+        return true;
+    }
+
+    public bool ShowSettingsView()
+    {
+        if (!PersistCurrentImageState())
+        {
+            EnsureVisibleForSaveError();
+            return false;
+        }
+        SetActiveView(ActiveWindowView.Settings);
         return true;
     }
 
@@ -4128,7 +4165,7 @@ public partial class EditorWindow : Window, IDisposable
 
     private void NewPhotoBtn_Click(object sender, RoutedEventArgs e) => _triggerPhotoCapture();
     private void NewVideoBtn_Click(object sender, RoutedEventArgs e) => _triggerVideoCapture();
-    private void SettingsBtn_Click(object sender, RoutedEventArgs e) => _openSettingsAction();
+    private void SettingsBtn_Click(object sender, RoutedEventArgs e) => ShowSettingsView();
 
     public void Dispose()
     {
@@ -4138,6 +4175,7 @@ public partial class EditorWindow : Window, IDisposable
         _toastTimer.Stop();
         _pendingDeleteTimer.Stop();
         StopVideoPlayback();
+        SettingsViewHost.CancelListening();
         FlushPendingDeletes();
         LibraryViewHost.CancelThumbnailLoads();
         var cts = _thumbLoadCts;

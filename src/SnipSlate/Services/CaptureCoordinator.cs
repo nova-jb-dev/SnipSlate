@@ -142,14 +142,7 @@ public sealed class CaptureCoordinator : IDisposable
     public void OpenSettings()
     {
         ShowEditor();
-        var dlg = new SettingsWindow(_settings, () => _editorWindow?.ApplyLayoutFromSettings()) { Owner = _editorWindow };
-        if (dlg.ShowDialog() == true)
-        {
-            RegisterHotkeysWithFeedback();
-            _editorWindow?.RefreshHotkeyLabels();
-            _editorWindow?.ApplyLayoutFromSettings();
-            _editorWindow?.RefreshCarousel();
-        }
+        _editorWindow?.ShowSettingsView();
     }
 
     public async Task StartPhotoCaptureAsync()
@@ -403,7 +396,11 @@ public sealed class CaptureCoordinator : IDisposable
             _storage,
             () => _ = StartPhotoCaptureAsync(),
             () => _ = StartVideoCaptureAsync(),
-            OpenSettings);
+            OpenSettings,
+            annotations: null,
+            pendingDeletes: null,
+            suspendHotkeys: () => _hotkeys.UnregisterAll(),
+            applyHotkeys: (photo, video) => _hotkeys.RegisterBindings(photo, video));
     }
 
     private void RegisterHotkeysWithFeedback()

@@ -879,10 +879,10 @@
                            Grid.Row="1"
                            Visibility="Collapsed"/>
 
-        <!-- Row 1: In-Window Settings View Placeholder (Item 13) -->
-        <ContentPresenter x:Name="SettingsViewSlot"
-                          Grid.Row="1"
-                          Visibility="Collapsed"/>
+        <!-- Row 1: In-Window Settings View (Item 13) -->
+        <views:SettingsView x:Name="SettingsViewHost"
+                            Grid.Row="1"
+                            Visibility="Collapsed"/>
 
         <!-- Shared Non-Blocking Toast Feedback (with optional 6-second Undo button for deletes) -->
         <Border x:Name="ToastBanner"
