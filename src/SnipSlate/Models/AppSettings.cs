@@ -78,7 +78,9 @@ public class AppSettings
     public int CarouselLimit { get; set; } = 20;
     public List<string> RecentFiles { get; set; } = new();
     public string? LastOpenedFile { get; set; }
-    public bool CarouselOnSide { get; set; } = false;
+    public bool CarouselOnSide { get; set; } = true;
+    public bool ToolbarOnTop { get; set; } = false;
+    public int LayoutVersion { get; set; } = 0;
     public AppTheme Theme { get; set; } = AppTheme.Dark;
 
     // Windows startup integration

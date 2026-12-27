@@ -2,7 +2,8 @@ name: Build Single-File Windows EXE & Installer
 
 on:
   push:
-    branches: [ main, master ]
+    # Remove gui-refresh before merging or publishing to the public repo
+    branches: [ main, master, gui-refresh ]
     tags: [ 'v*' ]
   pull_request:
     branches: [ main, master ]
@@ -23,6 +24,11 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+
+      - name: Run Tests
+        shell: pwsh
+        run: |
+          dotnet test tests/SnipSlate.Tests/SnipSlate.Tests.csproj -c Release --verbosity normal
 
       - name: Download FFmpeg (for standalone MP4 support)
         shell: pwsh

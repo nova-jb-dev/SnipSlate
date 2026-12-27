@@ -18,12 +18,26 @@ public class SettingsService
     public AppSettings Current { get; private set; } = new();
 
     public SettingsService()
+        : this(GetDefaultSettingsFilePath())
+    {
+    }
+
+    public SettingsService(string settingsFilePath)
+    {
+        _settingsFilePath = settingsFilePath;
+        var dir = Path.GetDirectoryName(_settingsFilePath);
+        if (!string.IsNullOrWhiteSpace(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+        Load();
+    }
+
+    private static string GetDefaultSettingsFilePath()
     {
         var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         var configDir = Path.Combine(appData, "SnipSlate");
-        Directory.CreateDirectory(configDir);
-        _settingsFilePath = Path.Combine(configDir, "settings.json");
-        Load();
+        return Path.Combine(configDir, "settings.json");
     }
 
     public void Load()
@@ -52,6 +66,14 @@ public class SettingsService
 
         Directory.CreateDirectory(Current.ScreenshotsDirectory);
         PruneMissingRecentFiles();
+
+        if (Current.LayoutVersion < 2)
+        {
+            Current.CarouselOnSide = true;
+            Current.ToolbarOnTop = false;
+            Current.LayoutVersion = 2;
+            Save();
+        }
     }
 
     public void Save()
