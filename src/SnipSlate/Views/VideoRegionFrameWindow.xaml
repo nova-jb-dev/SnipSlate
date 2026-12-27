@@ -8,8 +8,27 @@
         ShowInTaskbar="False"
         ResizeMode="NoResize"
         IsHitTestVisible="False">
-    <Border x:Name="FrameBorder"
-            BorderBrush="#FFEF4444"
-            BorderThickness="2"
-            Background="Transparent"/>
+    <Grid SnapsToDevicePixels="True">
+        <!-- Thin 1 px line immediately outside the recorded area (4 px inside the 5 px outer halo) -->
+        <Border x:Name="FrameBorder"
+                Margin="4"
+                BorderBrush="#FFFF6B5E"
+                BorderThickness="1"
+                Background="Transparent"/>
+        <!-- 5 thick, 26 long red corner brackets sitting 5 px outside the recorded area -->
+        <Border x:Name="TopLeftCorner"
+                Width="26" Height="26"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Top"
+                BorderBrush="#FFFF6B5E"
+                BorderThickness="5,5,0,0"
+                Background="Transparent"/>
+        <Border x:Name="BottomRightCorner"
+                Width="26" Height="26"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Bottom"
+                BorderBrush="#FFFF6B5E"
+                BorderThickness="0,0,5,5"
+                Background="Transparent"/>
+    </Grid>
 </Window>

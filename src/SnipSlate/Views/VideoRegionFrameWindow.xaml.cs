@@ -2,8 +2,9 @@ using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
-using SnipSlate.Helpers;
+using System.Windows.Media;
 using SnipSlate.Native;
+using Color = System.Windows.Media.Color;
 
 namespace SnipSlate.Views;
 
@@ -12,6 +13,9 @@ public partial class VideoRegionFrameWindow : Window
     private const int GWL_EXSTYLE = -20;
     private const int WS_EX_TRANSPARENT = 0x00000020;
     private const int WS_EX_TOOLWINDOW = 0x00000080;
+
+    private static readonly SolidColorBrush RecordingBrush = new(Color.FromRgb(0xFF, 0x6B, 0x5E));
+    private static readonly SolidColorBrush PausedBrush = new(Color.FromRgb(0xA9, 0xB5, 0xC8));
 
     [DllImport("user32.dll")]
     private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
@@ -25,7 +29,7 @@ public partial class VideoRegionFrameWindow : Window
     {
         InitializeComponent();
         _pixelRegion = pixelRegion;
-        FrameBorder.BorderBrush = ImageHelpers.CreateCheckerboardBorderBrush(4);
+        SetRecordingVisual(isRecording: true);
         Loaded += OnLoaded;
     }
 
@@ -41,17 +45,18 @@ public partial class VideoRegionFrameWindow : Window
         double scaleX = source?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
         double scaleY = source?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
 
-        // Place 2px frame around the outside of the capture region
-        Left = (_pixelRegion.Left / scaleX) - 2;
-        Top = (_pixelRegion.Top / scaleY) - 2;
-        Width = (_pixelRegion.Width / scaleX) + 4;
-        Height = (_pixelRegion.Height / scaleY) + 4;
+        // Place 5 px outer frame (corners + 1 px inner hairline) completely outside the recorded pixels
+        Left = (_pixelRegion.Left / scaleX) - 5;
+        Top = (_pixelRegion.Top / scaleY) - 5;
+        Width = (_pixelRegion.Width / scaleX) + 10;
+        Height = (_pixelRegion.Height / scaleY) + 10;
     }
 
     public void SetRecordingVisual(bool isRecording)
     {
-        FrameBorder.BorderBrush = isRecording
-            ? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(239, 68, 68))
-            : ImageHelpers.CreateCheckerboardBorderBrush(4);
+        var brush = isRecording ? RecordingBrush : PausedBrush;
+        FrameBorder.BorderBrush = brush;
+        TopLeftCorner.BorderBrush = brush;
+        BottomRightCorner.BorderBrush = brush;
     }
 }

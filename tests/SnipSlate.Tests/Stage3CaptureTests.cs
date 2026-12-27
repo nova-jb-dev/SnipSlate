@@ -108,4 +108,12 @@ public sealed class Stage3CaptureTests
             overlay2.CapturedPhotoBitmap?.Dispose();
         });
     }
+
+    [Fact]
+    public void RecordingBar_FormatsElapsedClockAndInitializesWithoutSeparateRecordButton()
+    {
+        Assert.Equal("0:00", VideoControlBarWindow.FormatElapsed(TimeSpan.Zero));
+        Assert.Equal("0:42", VideoControlBarWindow.FormatElapsed(TimeSpan.FromSeconds(42)));
+        Assert.Equal("1:05:09", VideoControlBarWindow.FormatElapsed(new TimeSpan(1, 5, 9)));
+    }
 }

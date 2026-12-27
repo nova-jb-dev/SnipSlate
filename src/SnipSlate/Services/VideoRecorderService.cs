@@ -106,12 +106,15 @@ public sealed class VideoRecorderService : IDisposable
 
         _activeRecordingWatch.Stop();
         State = RecordingState.Stopped;
-        _loopCts?.Cancel();
+        var cts = _loopCts;
+        _loopCts = null;
+        cts?.Cancel();
 
         if (_captureTask is not null)
         {
             try { await _captureTask; } catch { }
         }
+        cts?.Dispose();
 
         await FinalizeFfmpegProcessAsync();
     }
@@ -137,12 +140,15 @@ public sealed class VideoRecorderService : IDisposable
     public async Task DiscardAsync()
     {
         _activeRecordingWatch.Stop();
-        _loopCts?.Cancel();
+        var cts = _loopCts;
+        _loopCts = null;
+        cts?.Cancel();
 
         if (_captureTask is not null)
         {
             try { await _captureTask; } catch { }
         }
+        cts?.Dispose();
 
         KillFfmpegProcess();
         DeleteTempFile();

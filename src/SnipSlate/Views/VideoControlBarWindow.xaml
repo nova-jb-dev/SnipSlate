@@ -9,119 +9,141 @@
         SizeToContent="WidthAndHeight"
         ResizeMode="NoResize"
         FontFamily="Segoe UI">
-    <Border Background="#F218181B"
-            BorderBrush="#FF3F3F46"
-            BorderThickness="1.5"
-            CornerRadius="10"
-            Padding="10,7"
-            MouseLeftButtonDown="DragHandle_MouseLeftButtonDown">
+    <Window.Resources>
+        <Style x:Key="RecordBarGhostButtonStyle" TargetType="Button">
+            <Setter Property="FontFamily" Value="Segoe UI"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="Padding" Value="14,0"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#FFE8EEF7"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="RootBorder"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="7"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="RootBorder" Property="Background" Value="#FF28314A"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="RootBorder" Property="Background" Value="#FF37425A"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="RecordBarPrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource RecordBarGhostButtonStyle}">
+            <Setter Property="Background" Value="#FF6EA8FE"/>
+            <Setter Property="Foreground" Value="#FF0A0D14"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="RootBorder"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="7"
+                                SnapsToDevicePixels="True">
+                            <Grid>
+                                <Border x:Name="HoverOverlay"
+                                        CornerRadius="7"
+                                        Background="#FFFFFFFF"
+                                        Opacity="0"
+                                        IsHitTestVisible="False"/>
+                                <ContentPresenter Margin="{TemplateBinding Padding}"
+                                                  HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="HoverOverlay" Property="Opacity" Value="0.14"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="HoverOverlay" Property="Opacity" Value="0.24"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <!-- Always-dark recording bar (matches Capture.dc.html / pictures/16-recording.png) -->
+    <Border Background="#FF111725"
+            BorderBrush="#FF37425A"
+            BorderThickness="1"
+            CornerRadius="12"
+            Padding="6"
+            MouseLeftButtonDown="DragHandle_MouseLeftButtonDown"
+            AutomationProperties.Name="Recording controls">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <!-- Status Indicator + Timer -->
-            <Ellipse x:Name="RecDot" Width="10" Height="10" Fill="#FFEF4444" Margin="0,0,7,0"/>
-            <TextBlock x:Name="TimerText"
-                       Text="00:00"
-                       Foreground="#FFF4F4F5"
-                       FontFamily="Consolas"
-                       FontSize="14"
-                       FontWeight="Bold"
-                       VerticalAlignment="Center"
-                       Margin="0,0,10,0"/>
+            <!-- Status dot + elapsed clock -->
+            <StackPanel Orientation="Horizontal"
+                        VerticalAlignment="Center"
+                        MinWidth="112"
+                        Margin="12,0,4,0">
+                <Ellipse x:Name="RecDot"
+                         Width="12" Height="12"
+                         Fill="#FFFF6B5E"
+                         Margin="0,0,9,0"
+                         VerticalAlignment="Center"/>
+                <TextBlock x:Name="TimerText"
+                           Text="0:00"
+                           Foreground="#FFE8EEF7"
+                           FontSize="14"
+                           FontWeight="SemiBold"
+                           VerticalAlignment="Center"/>
+            </StackPanel>
 
-            <TextBlock x:Name="RegionSizeText"
-                       Foreground="#FFA1A1AA"
-                       FontSize="11.5"
-                       VerticalAlignment="Center"
-                       Margin="0,0,12,0"/>
-
-            <!-- Red Start Record Button (Ready state) -->
-            <Button x:Name="RecordBtn"
-                    Click="RecordBtn_Click"
-                    Background="#FFDC2626"
-                    Foreground="White"
-                    BorderThickness="0"
-                    Padding="12,5"
-                    Margin="0,0,6,0"
-                    FontWeight="SemiBold"
-                    Cursor="Hand"
-                    ToolTip="Start Recording">
-                <StackPanel Orientation="Horizontal">
-                    <Ellipse Width="9" Height="9" Fill="White" Margin="0,0,6,0"/>
-                    <TextBlock Text="Record"/>
-                </StackPanel>
-            </Button>
-
-            <!-- Pause / Resume Button -->
             <Button x:Name="PauseResumeBtn"
-                    Visibility="Collapsed"
+                    Content="Pause"
+                    Width="82"
                     Click="PauseResumeBtn_Click"
-                    Background="#FFD97706"
-                    Foreground="White"
-                    BorderThickness="0"
-                    Padding="11,5"
-                    Margin="0,0,6,0"
-                    FontWeight="SemiBold"
-                    Cursor="Hand"
-                    Content="Pause"/>
+                    Style="{StaticResource RecordBarGhostButtonStyle}"
+                    Margin="0,0,4,0"
+                    AutomationProperties.Name="Pause recording"
+                    ToolTip="Pause or resume recording"/>
 
-            <!-- Stop Button -->
-            <Button x:Name="StopBtn"
-                    Visibility="Collapsed"
-                    Click="StopBtn_Click"
-                    Background="#FF3F3F46"
-                    Foreground="White"
-                    BorderThickness="0"
-                    Padding="11,5"
-                    Margin="0,0,6,0"
-                    FontWeight="SemiBold"
-                    Cursor="Hand"
-                    Content="Stop"/>
-
-            <!-- Restart Button (Paused or Stopped) -->
             <Button x:Name="RestartBtn"
-                    Visibility="Collapsed"
+                    Content="Start again"
                     Click="RestartBtn_Click"
-                    Background="#FF2563EB"
-                    Foreground="White"
-                    BorderThickness="0"
-                    Padding="11,5"
-                    Margin="0,0,6,0"
-                    FontWeight="SemiBold"
-                    Cursor="Hand"
-                    Content="Restart"
-                    ToolTip="Discard current take and restart recording"/>
+                    Style="{StaticResource RecordBarGhostButtonStyle}"
+                    Margin="0,0,4,0"
+                    AutomationProperties.Name="Start again"
+                    ToolTip="Discard this take and start recording again"/>
 
-            <!-- Save Button (Paused or Stopped) -->
-            <Button x:Name="SaveBtn"
-                    Visibility="Collapsed"
-                    Click="SaveBtn_Click"
-                    Background="#FF059669"
-                    Foreground="White"
-                    BorderThickness="0"
-                    Padding="12,5"
-                    Margin="0,0,6,0"
-                    FontWeight="SemiBold"
-                    Cursor="Hand"
-                    Content="Save MP4"/>
-
-            <!-- Bin / Discard Button -->
             <Button x:Name="DiscardBtn"
+                    Content="Discard"
                     Click="DiscardBtn_Click"
-                    Background="#FF27272A"
-                    Foreground="#FFFCA5A5"
-                    BorderThickness="1"
-                    BorderBrush="#FF52525B"
-                    Padding="9,5"
-                    Cursor="Hand"
-                    ToolTip="Discard recording">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Viewbox Width="14" Height="14" Margin="0,0,5,0">
-                        <Canvas Width="20" Height="20">
-                            <Path Data="{StaticResource IconDelete}" Style="{StaticResource IconPathStyle}"/>
-                        </Canvas>
-                    </Viewbox>
-                    <TextBlock Text="Discard" VerticalAlignment="Center"/>
-                </StackPanel>
-            </Button>
+                    Style="{StaticResource RecordBarGhostButtonStyle}"
+                    Margin="0,0,4,0"
+                    AutomationProperties.Name="Discard recording"
+                    ToolTip="Discard recording"/>
+
+            <Button x:Name="StopAndSaveBtn"
+                    Content="Stop and save"
+                    Click="StopAndSaveBtn_Click"
+                    Style="{StaticResource RecordBarPrimaryButtonStyle}"
+                    AutomationProperties.Name="Stop and save"
+                    ToolTip="Stop recording, save MP4, and open in editor"/>
         </StackPanel>
     </Border>
 </Window>
