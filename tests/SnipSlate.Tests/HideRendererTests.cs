@@ -209,6 +209,79 @@ public sealed class HideRendererTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BlurOverlappingRedact_InBothOrders_ChangingPixelsUnderRedactChangesNothingInOutput(bool redactFirst)
+    {
+        const int imgW = 200;
+        const int imgH = 120;
+        var redactBounds = new PixelRegion(50, 30, 60, 40);
+        var blurBounds = new PixelRegion(30, 20, 110, 60);
+
+        byte[] imgA = CreateNoisyBgra32(imgW, imgH, seed: 101);
+        byte[] imgB = (byte[])imgA.Clone();
+
+        // Completely replace original pixels under the Redact region in imgB
+        for (int y = redactBounds.Y; y < redactBounds.Y + redactBounds.Height; y++)
+        {
+            for (int x = redactBounds.X; x < redactBounds.X + redactBounds.Width; x++)
+            {
+                int idx = (y * imgW + x) * 4;
+                imgB[idx] = 250;
+                imgB[idx + 1] = 250;
+                imgB[idx + 2] = 250;
+                imgB[idx + 3] = 255;
+            }
+        }
+
+        byte[] outA = CompositeBlurAndRedact(imgA, imgW, imgH, blurBounds, redactBounds, redactFirst);
+        byte[] outB = CompositeBlurAndRedact(imgB, imgW, imgH, blurBounds, redactBounds, redactFirst);
+
+        Assert.Equal(outA, outB);
+
+        // Every pixel inside the Redact area must remain pure opaque #000000 in both orders
+        for (int y = redactBounds.Y; y < redactBounds.Y + redactBounds.Height; y++)
+        {
+            for (int x = redactBounds.X; x < redactBounds.X + redactBounds.Width; x++)
+            {
+                int idx = (y * imgW + x) * 4;
+                Assert.Equal(0, outA[idx]);
+                Assert.Equal(0, outA[idx + 1]);
+                Assert.Equal(0, outA[idx + 2]);
+                Assert.Equal(255, outA[idx + 3]);
+            }
+        }
+    }
+
+    private static byte[] CompositeBlurAndRedact(
+        byte[] sourceImage,
+        int imgW,
+        int imgH,
+        PixelRegion blurBounds,
+        PixelRegion redactBounds,
+        bool redactFirst)
+    {
+        var canvas = (byte[])sourceImage.Clone();
+        var redacts = new[] { redactBounds };
+        byte[] redactPixels = HideRenderer.RenderRedactBgra32(redactBounds.Width, redactBounds.Height);
+        byte[] blurPixels = HideRenderer.RenderBlurWithRedactsBgra32(
+            sourceImage, imgW, imgH, blurBounds, redacts, strength: 5, seed: 777);
+
+        if (redactFirst)
+        {
+            HideRenderer.BlitRegionBgra32(canvas, imgW, imgH, redactBounds, redactPixels);
+            HideRenderer.BlitRegionBgra32(canvas, imgW, imgH, blurBounds, blurPixels);
+        }
+        else
+        {
+            HideRenderer.BlitRegionBgra32(canvas, imgW, imgH, blurBounds, blurPixels);
+            HideRenderer.BlitRegionBgra32(canvas, imgW, imgH, redactBounds, redactPixels);
+        }
+
+        return canvas;
+    }
+
+    [Theory]
     [InlineData(1.0f)]
     [InlineData(2.0f)]
     public void Blur_HigherStrengthLeavesLessDetail_OnRenderedTextAt100And200Percent(float scale)

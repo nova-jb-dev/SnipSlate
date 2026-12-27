@@ -476,12 +476,18 @@ public partial class EditorWindow : Window
             dto.Tool == AnnotationToolType.Blur)
         {
             var before = CaptureStyleSnapshot(hideImg);
+            bool wasRedact = dto.HideStyle == HideStyle.Redact;
+            var oldBounds = GetHidePixelBounds(dto);
             dto.HideStyle = style;
             if (style == HideStyle.Blur && dto.BlurSeed == 0)
             {
                 dto.BlurSeed = GenerateBlurSeed();
             }
             RefreshHideElement(hideImg, dto);
+            if (wasRedact || style == HideStyle.Redact)
+            {
+                RefreshBlursOverlapping(oldBounds);
+            }
             UpdateSelectionOutline();
 
             var after = CaptureStyleSnapshot(hideImg);
@@ -847,8 +853,22 @@ public partial class EditorWindow : Window
                 hideImg.Tag is AnnotationItemDto hideDto &&
                 hideDto.Tool == AnnotationToolType.Blur)
             {
+                var prevBounds = hideDto.HideStyle == HideStyle.Redact
+                    ? HideRenderer.ComputePixelBounds(
+                        hideDto.Left - dx, hideDto.Top - dy, hideDto.Width, hideDto.Height,
+                        _loadedBitmap?.PixelWidth ?? 0, _loadedBitmap?.PixelHeight ?? 0)
+                    : default;
                 long now = Environment.TickCount64;
-                if (hideDto.HideStyle == HideStyle.Redact || now - _lastHideDragRefreshTick >= HideDragRefreshIntervalMs)
+                if (hideDto.HideStyle == HideStyle.Redact)
+                {
+                    RefreshHideElement(hideImg, hideDto);
+                    if (now - _lastHideDragRefreshTick >= HideDragRefreshIntervalMs)
+                    {
+                        _lastHideDragRefreshTick = now;
+                        RefreshBlursOverlapping(prevBounds, GetHidePixelBounds(hideDto));
+                    }
+                }
+                else if (now - _lastHideDragRefreshTick >= HideDragRefreshIntervalMs)
                 {
                     _lastHideDragRefreshTick = now;
                     RefreshHideElement(hideImg, hideDto);
@@ -908,6 +928,10 @@ public partial class EditorWindow : Window
                 hideDto.Tool == AnnotationToolType.Blur)
             {
                 RefreshHideElement(hideImg, hideDto);
+                if (hideDto.HideStyle == HideStyle.Redact)
+                {
+                    RefreshAllBlurElements();
+                }
                 UpdateSelectionOutline();
             }
 
@@ -960,6 +984,10 @@ public partial class EditorWindow : Window
                     if (hideElement is not null)
                     {
                         InsertAnnotationAt(hideElement, GetAnnotationCount());
+                        if (hideDto.HideStyle == HideStyle.Redact)
+                        {
+                            RefreshBlursOverlapping(GetHidePixelBounds(hideDto));
+                        }
                         PushAddUndo(hideElement);
                         PersistCurrentImageState();
                     }
@@ -1032,7 +1060,75 @@ public partial class EditorWindow : Window
         return img;
     }
 
-    private void RefreshHideElement(System.Windows.Controls.Image img, AnnotationItemDto dto)
+    private PixelRegion GetHidePixelBounds(AnnotationItemDto dto)
+    {
+        if (_loadedBitmap is null) return new PixelRegion(0, 0, 0, 0);
+        return HideRenderer.ComputePixelBounds(
+            dto.Left, dto.Top, dto.Width, dto.Height,
+            _loadedBitmap.PixelWidth, _loadedBitmap.PixelHeight);
+    }
+
+    private List<PixelRegion> CollectRedactRegions()
+    {
+        var regions = new List<PixelRegion>();
+        if (_loadedBitmap is null) return regions;
+
+        int imgW = _loadedBitmap.PixelWidth;
+        int imgH = _loadedBitmap.PixelHeight;
+        foreach (UIElement child in AnnotationCanvas.Children)
+        {
+            if (child is FrameworkElement fe &&
+                fe.Tag is AnnotationItemDto dto &&
+                dto.Tool == AnnotationToolType.Blur &&
+                dto.HideStyle == HideStyle.Redact)
+            {
+                var bounds = HideRenderer.ComputePixelBounds(dto.Left, dto.Top, dto.Width, dto.Height, imgW, imgH);
+                if (!bounds.IsEmpty) regions.Add(bounds);
+            }
+        }
+        return regions;
+    }
+
+    private void RefreshAllBlurElements()
+    {
+        if (_loadedBitmap is null) return;
+        var redacts = CollectRedactRegions();
+        foreach (UIElement child in AnnotationCanvas.Children)
+        {
+            if (child is System.Windows.Controls.Image hideImg &&
+                hideImg.Tag is AnnotationItemDto dto &&
+                dto.Tool == AnnotationToolType.Blur &&
+                dto.HideStyle == HideStyle.Blur)
+            {
+                RefreshHideElement(hideImg, dto, redacts);
+            }
+        }
+    }
+
+    private void RefreshBlursOverlapping(params PixelRegion[] changedRegions)
+    {
+        if (_loadedBitmap is null) return;
+        var redacts = CollectRedactRegions();
+        foreach (UIElement child in AnnotationCanvas.Children)
+        {
+            if (child is System.Windows.Controls.Image hideImg &&
+                hideImg.Tag is AnnotationItemDto dto &&
+                dto.Tool == AnnotationToolType.Blur &&
+                dto.HideStyle == HideStyle.Blur)
+            {
+                var blurBounds = GetHidePixelBounds(dto);
+                if (changedRegions.Any(r => HideRenderer.Intersects(blurBounds, r)))
+                {
+                    RefreshHideElement(hideImg, dto, redacts);
+                }
+            }
+        }
+    }
+
+    private void RefreshHideElement(
+        System.Windows.Controls.Image img,
+        AnnotationItemDto dto,
+        IReadOnlyList<PixelRegion>? cachedRedacts = null)
     {
         if (_loadedBitmap is null) return;
         if (_loadedBitmapBgra32 is null) CacheLoadedBitmapPixels();
@@ -1064,11 +1160,11 @@ public partial class EditorWindow : Window
                 : Math.Clamp(dto.BlurStrength, HideRenderer.MinBlurStrength, HideRenderer.MaxBlurStrength);
             dto.BlurStrength = strength;
 
-            byte[] regionPixels = _loadedBitmapBgra32 is not null
-                ? HideRenderer.ExtractRegionBgra32(_loadedBitmapBgra32, imgW, imgH, bounds)
+            var redacts = cachedRedacts ?? CollectRedactRegions();
+            rendered = _loadedBitmapBgra32 is not null
+                ? HideRenderer.RenderBlurWithRedactsBgra32(
+                    _loadedBitmapBgra32, imgW, imgH, bounds, redacts, strength, dto.BlurSeed)
                 : HideRenderer.RenderRedactBgra32(bounds.Width, bounds.Height);
-
-            rendered = HideRenderer.RenderBlurBgra32(regionPixels, bounds.Width, bounds.Height, strength, dto.BlurSeed);
         }
 
         var wb = new WriteableBitmap(bounds.Width, bounds.Height, 96, 96, PixelFormats.Bgra32, null);
@@ -1371,6 +1467,9 @@ public partial class EditorWindow : Window
                     AnnotationCanvas.Children.Add(el);
                 }
             }
+
+            // Ensure Blurs loaded before Redacts respect every Redact mark
+            RefreshAllBlurElements();
         }
         catch (Exception ex)
         {
@@ -1514,6 +1613,9 @@ public partial class EditorWindow : Window
             var items = SerializeCanvasAnnotations();
             if (items.Count > 0)
             {
+                // Ensure every Blur reflects all active Redact marks right before rendering/saving
+                RefreshAllBlurElements();
+
                 if (_hasCroppedChanges)
                 {
                     _annotations.SaveOriginalBackup(_currentFilePath, _loadedBitmap);
@@ -1868,15 +1970,40 @@ public partial class EditorWindow : Window
         int maxIdx = GetAnnotationCount();
         int clamped = Math.Clamp(index, 0, maxIdx);
         AnnotationCanvas.Children.Insert(clamped, el);
+        if (el is FrameworkElement fe &&
+            fe.Tag is AnnotationItemDto dto &&
+            dto.Tool == AnnotationToolType.Blur)
+        {
+            if (dto.HideStyle == HideStyle.Redact)
+            {
+                RefreshBlursOverlapping(GetHidePixelBounds(dto));
+            }
+            else if (el is System.Windows.Controls.Image blurImg)
+            {
+                RefreshHideElement(blurImg, dto);
+            }
+        }
         UpdateSelectionOutline();
     }
 
     private void RemoveAnnotationElement(UIElement el)
     {
+        bool wasRedact = el is FrameworkElement fe &&
+                         fe.Tag is AnnotationItemDto dto &&
+                         dto.Tool == AnnotationToolType.Blur &&
+                         dto.HideStyle == HideStyle.Redact;
+        PixelRegion removedBounds = wasRedact && el is FrameworkElement rfe && rfe.Tag is AnnotationItemDto rdto
+            ? GetHidePixelBounds(rdto)
+            : default;
+
         AnnotationCanvas.Children.Remove(el);
         if (ReferenceEquals(_selectedElement, el))
         {
             SelectElement(null);
+        }
+        if (wasRedact)
+        {
+            RefreshBlursOverlapping(removedBounds);
         }
     }
 
@@ -1899,10 +2026,15 @@ public partial class EditorWindow : Window
             hideImg.Tag is AnnotationItemDto hideDto &&
             hideDto.Tool == AnnotationToolType.Blur)
         {
+            bool wasRedact = hideDto.HideStyle == HideStyle.Redact;
             hideDto.HideStyle = snap.HideStyle;
             hideDto.BlurStrength = snap.BlurStrength;
             hideDto.BlurSeed = snap.BlurSeed;
             RefreshHideElement(hideImg, hideDto);
+            if (wasRedact || hideDto.HideStyle == HideStyle.Redact)
+            {
+                RefreshBlursOverlapping(GetHidePixelBounds(hideDto));
+            }
             UpdateSelectionOutline();
             UpdateHideControlsUi();
             return;
@@ -1934,12 +2066,22 @@ public partial class EditorWindow : Window
 
     private void ApplyMoveDeltaFromHistory(UIElement el, double dx, double dy)
     {
+        PixelRegion oldBounds = el is FrameworkElement fe &&
+                                fe.Tag is AnnotationItemDto d &&
+                                d.Tool == AnnotationToolType.Blur
+            ? GetHidePixelBounds(d)
+            : default;
+
         MoveAnnotationElement(el, dx, dy);
         if (el is System.Windows.Controls.Image hideImg &&
             hideImg.Tag is AnnotationItemDto hideDto &&
             hideDto.Tool == AnnotationToolType.Blur)
         {
             RefreshHideElement(hideImg, hideDto);
+            if (hideDto.HideStyle == HideStyle.Redact)
+            {
+                RefreshBlursOverlapping(oldBounds, GetHidePixelBounds(hideDto));
+            }
         }
         UpdateSelectionOutline();
     }
@@ -2307,18 +2449,24 @@ public partial class EditorWindow : Window
         AnnotationSurface.InvalidateArrange();
         (AnnotationSurface.Parent as UIElement)?.InvalidateMeasure();
 
-        foreach (UIElement child in AnnotationCanvas.Children)
+        // First shift all annotations (including Redacts), then refresh Hide visuals so Blurs see shifted Redacts
+        if (shiftX != 0 || shiftY != 0)
         {
-            if (child == _selectionOutlineRect) continue;
-            if (shiftX != 0 || shiftY != 0)
+            foreach (UIElement child in AnnotationCanvas.Children)
             {
+                if (child == _selectionOutlineRect) continue;
                 MoveAnnotationElement(child, shiftX, shiftY);
             }
+        }
+
+        var redacts = CollectRedactRegions();
+        foreach (UIElement child in AnnotationCanvas.Children)
+        {
             if (child is System.Windows.Controls.Image hideImg &&
                 hideImg.Tag is AnnotationItemDto hideDto &&
                 hideDto.Tool == AnnotationToolType.Blur)
             {
-                RefreshHideElement(hideImg, hideDto);
+                RefreshHideElement(hideImg, hideDto, redacts);
             }
         }
 

@@ -178,6 +178,72 @@ public static class HideRenderer
         return output;
     }
 
+    public static bool Intersects(PixelRegion a, PixelRegion b)
+    {
+        return !a.IsEmpty && !b.IsEmpty &&
+               a.X < b.X + b.Width && a.X + a.Width > b.X &&
+               a.Y < b.Y + b.Height && a.Y + a.Height > b.Y;
+    }
+
+    /// <summary>
+    /// Masks pixels within <paramref name="regionBgra32"/> (covering <paramref name="regionBounds"/>)
+    /// that overlap any region in <paramref name="redactRegions"/> to opaque #000000.
+    /// </summary>
+    public static void ApplyRedactMasksToRegionBgra32(
+        Span<byte> regionBgra32,
+        PixelRegion regionBounds,
+        IReadOnlyList<PixelRegion>? redactRegions)
+    {
+        if (regionBounds.IsEmpty || redactRegions is null || redactRegions.Count == 0) return;
+
+        int stride = regionBounds.Width * 4;
+        foreach (var redact in redactRegions)
+        {
+            if (!Intersects(regionBounds, redact)) continue;
+
+            int x0 = Math.Max(regionBounds.X, redact.X) - regionBounds.X;
+            int y0 = Math.Max(regionBounds.Y, redact.Y) - regionBounds.Y;
+            int x1 = Math.Min(regionBounds.X + regionBounds.Width, redact.X + redact.Width) - regionBounds.X;
+            int y1 = Math.Min(regionBounds.Y + regionBounds.Height, redact.Y + redact.Height) - regionBounds.Y;
+
+            for (int y = y0; y < y1; y++)
+            {
+                int rowOffset = y * stride;
+                for (int x = x0; x < x1; x++)
+                {
+                    int idx = rowOffset + x * 4;
+                    regionBgra32[idx] = 0;
+                    regionBgra32[idx + 1] = 0;
+                    regionBgra32[idx + 2] = 0;
+                    regionBgra32[idx + 3] = 255;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Extracts <paramref name="blurBounds"/> from <paramref name="imageBgra32"/>, masks all pixels
+    /// covered by <paramref name="redactRegions"/> to #000000 before blurring, runs the blur,
+    /// and ensures pixels covered by any Redact remain #000000.
+    /// </summary>
+    public static byte[] RenderBlurWithRedactsBgra32(
+        ReadOnlySpan<byte> imageBgra32,
+        int imageWidth,
+        int imageHeight,
+        PixelRegion blurBounds,
+        IReadOnlyList<PixelRegion>? redactRegions,
+        int strength,
+        int seed)
+    {
+        if (blurBounds.IsEmpty) return Array.Empty<byte>();
+
+        byte[] regionPixels = ExtractRegionBgra32(imageBgra32, imageWidth, imageHeight, blurBounds);
+        ApplyRedactMasksToRegionBgra32(regionPixels, blurBounds, redactRegions);
+        byte[] blurred = RenderBlurBgra32(regionPixels, blurBounds.Width, blurBounds.Height, strength, seed);
+        ApplyRedactMasksToRegionBgra32(blurred, blurBounds, redactRegions);
+        return blurred;
+    }
+
     /// <summary>
     /// Extracts a cropped BGRA32 region from a full BGRA32 image buffer.
     /// </summary>
