@@ -9,28 +9,38 @@
         SizeToContent="WidthAndHeight"
         ResizeMode="NoResize"
         FontFamily="Segoe UI">
-    <Border Background="#EE1E1E24"
-            BorderBrush="#FF3B82F6"
+    <Border Background="#EE111725"
+            BorderBrush="#FF28314A"
             BorderThickness="1.5"
             CornerRadius="8"
             Padding="14,8">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <Ellipse Width="10" Height="10" Fill="#FF3B82F6" Margin="0,0,8,0"/>
+            <Ellipse Width="10" Height="10" Fill="#FF6EA8FE" Margin="0,0,8,0"/>
             <TextBlock x:Name="StatusText"
                        Text="Scroll capturing... (Frame 1)"
-                       Foreground="White"
+                       Foreground="#FFE8EEF7"
                        FontSize="13"
                        FontWeight="SemiBold"
                        VerticalAlignment="Center"
                        Margin="0,0,14,0"/>
-            <Button Content="Stop &amp; Stitch (Esc)"
+            <Button Content="Stop and join (Esc)"
                     Click="StopButton_Click"
-                    Background="#FFEF4444"
-                    Foreground="White"
+                    Background="#FF6EA8FE"
+                    Foreground="#FF0A0D14"
                     BorderThickness="0"
                     Padding="10,4"
+                    Margin="0,0,6,0"
                     FontSize="12"
                     FontWeight="SemiBold"
+                    Cursor="Hand"/>
+            <Button Content="Discard"
+                    Click="DiscardButton_Click"
+                    Background="#FF1B2231"
+                    Foreground="#FFE8EEF7"
+                    BorderBrush="#FF28314A"
+                    BorderThickness="1"
+                    Padding="10,4"
+                    FontSize="12"
                     Cursor="Hand"/>
         </StackPanel>
     </Border>

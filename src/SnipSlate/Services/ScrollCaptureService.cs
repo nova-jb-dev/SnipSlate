@@ -8,24 +8,74 @@ public sealed class ScrollCaptureService
 {
     private const int MaxFrames = 45;
     private const int MaxTotalHeight = 28000;
+    private const int InitialDelayMs = 180;
     private const int ScrollDelayMs = 380;
+
+    private readonly Func<Rectangle, Bitmap> _captureRegion;
+    private readonly Action<int, int, int> _scrollDown;
+    private readonly Func<int, CancellationToken, Task> _delayAsync;
+
+    public ScrollCaptureService()
+        : this(
+            Win32Native.CaptureScreenRegion,
+            static (x, y, notches) => Win32Native.SendMouseWheelDown(x, y, notches),
+            static (ms, ct) => Task.Delay(ms, ct))
+    {
+    }
+
+    public ScrollCaptureService(
+        Func<Rectangle, Bitmap> captureRegion,
+        Action<int, int, int> scrollDown,
+        Func<int, CancellationToken, Task>? delayAsync = null)
+    {
+        _captureRegion = captureRegion ?? throw new ArgumentNullException(nameof(captureRegion));
+        _scrollDown = scrollDown ?? throw new ArgumentNullException(nameof(scrollDown));
+        _delayAsync = delayAsync ?? (static (ms, ct) => Task.Delay(ms, ct));
+    }
 
     /// <summary>
     /// Scrolls down inside the specified physical screen region, stitches overlapping frames,
     /// and returns the combined Bitmap.
+    /// Triggering <paramref name="stopAndJoinToken"/> stops capturing and joins what has already
+    /// been captured. Triggering <paramref name="discardToken"/> abandons all frames and returns null.
     /// </summary>
-    public async Task<Bitmap> CaptureScrollingRegionAsync(
+    public async Task<Bitmap?> CaptureScrollingRegionAsync(
         Rectangle region,
-        CancellationToken cancellationToken,
+        CancellationToken stopAndJoinToken,
+        CancellationToken discardToken,
         IProgress<int>? frameProgress = null)
     {
         var frames = new List<Bitmap>();
         var appendedSlices = new List<(Bitmap Frame, int SourceStartY, int SliceHeight)>();
 
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(stopAndJoinToken, discardToken);
+        var waitToken = linkedCts.Token;
+
         try
         {
-            await Task.Delay(180, cancellationToken);
-            var first = Win32Native.CaptureScreenRegion(region);
+            if (discardToken.IsCancellationRequested)
+            {
+                return null;
+            }
+
+            try
+            {
+                await _delayAsync(InitialDelayMs, waitToken);
+            }
+            catch (OperationCanceledException)
+            {
+                if (discardToken.IsCancellationRequested)
+                {
+                    return null;
+                }
+            }
+
+            if (discardToken.IsCancellationRequested)
+            {
+                return null;
+            }
+
+            var first = _captureRegion(region);
             frames.Add(first);
             appendedSlices.Add((first, 0, first.Height));
             frameProgress?.Report(1);
@@ -37,17 +87,43 @@ public sealed class ScrollCaptureService
 
             for (int step = 1; step < MaxFrames; step++)
             {
-                if (cancellationToken.IsCancellationRequested || totalHeight >= MaxTotalHeight)
+                if (discardToken.IsCancellationRequested)
+                {
+                    return null;
+                }
+
+                if (stopAndJoinToken.IsCancellationRequested || totalHeight >= MaxTotalHeight)
                 {
                     break;
                 }
 
-                Win32Native.SendMouseWheelDown(centerX, centerY, notches: 4);
-                await Task.Delay(ScrollDelayMs, cancellationToken);
+                _scrollDown(centerX, centerY, 4);
 
-                if (cancellationToken.IsCancellationRequested) break;
+                try
+                {
+                    await _delayAsync(ScrollDelayMs, waitToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    if (discardToken.IsCancellationRequested)
+                    {
+                        return null;
+                    }
+                    // Stop was pressed during the delay: keep and join everything captured so far.
+                    break;
+                }
 
-                var next = Win32Native.CaptureScreenRegion(region);
+                if (discardToken.IsCancellationRequested)
+                {
+                    return null;
+                }
+
+                if (stopAndJoinToken.IsCancellationRequested)
+                {
+                    break;
+                }
+
+                var next = _captureRegion(region);
                 frames.Add(next);
 
                 var prev = frames[frames.Count - 2];
@@ -82,6 +158,11 @@ public sealed class ScrollCaptureService
                 appendedSlices.Add((next, overlapNewContentStartY, newSliceHeight));
                 totalHeight += newSliceHeight;
                 frameProgress?.Report(appendedSlices.Count);
+            }
+
+            if (discardToken.IsCancellationRequested || appendedSlices.Count == 0)
+            {
+                return null;
             }
 
             var stitched = new Bitmap(region.Width, Math.Max(1, totalHeight), PixelFormat.Format32bppArgb);

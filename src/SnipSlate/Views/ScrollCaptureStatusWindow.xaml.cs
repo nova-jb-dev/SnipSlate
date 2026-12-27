@@ -7,18 +7,20 @@ namespace SnipSlate.Views;
 
 public partial class ScrollCaptureStatusWindow : Window
 {
-    private readonly CancellationTokenSource _cts;
+    private readonly CancellationTokenSource _stopCts;
+    private readonly CancellationTokenSource _discardCts;
 
-    public ScrollCaptureStatusWindow(CancellationTokenSource cts)
+    public ScrollCaptureStatusWindow(CancellationTokenSource stopCts, CancellationTokenSource discardCts)
     {
         InitializeComponent();
-        _cts = cts;
+        _stopCts = stopCts;
+        _discardCts = discardCts;
         Loaded += OnLoaded;
         KeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape)
             {
-                _cts.Cancel();
+                _stopCts.Cancel();
             }
         };
     }
@@ -36,6 +38,11 @@ public partial class ScrollCaptureStatusWindow : Window
 
     private void StopButton_Click(object sender, RoutedEventArgs e)
     {
-        _cts.Cancel();
+        _stopCts.Cancel();
+    }
+
+    private void DiscardButton_Click(object sender, RoutedEventArgs e)
+    {
+        _discardCts.Cancel();
     }
 }

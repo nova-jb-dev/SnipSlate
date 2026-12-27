@@ -190,8 +190,9 @@ public sealed class CaptureCoordinator : IDisposable
 
     private async Task RunScrollCaptureAsync(Rectangle region, List<HiddenWindowState> hiddenWindows)
     {
-        using var cts = new CancellationTokenSource();
-        var statusWin = new ScrollCaptureStatusWindow(cts);
+        using var stopCts = new CancellationTokenSource();
+        using var discardCts = new CancellationTokenSource();
+        var statusWin = new ScrollCaptureStatusWindow(stopCts, discardCts);
         statusWin.Left = Math.Max(12, region.Left);
         statusWin.Top = Math.Max(12, region.Top - 54);
         statusWin.Show();
@@ -201,11 +202,11 @@ public sealed class CaptureCoordinator : IDisposable
 
         try
         {
-            stitched = await _scrollCapture.CaptureScrollingRegionAsync(region, cts.Token, progress);
-        }
-        catch (OperationCanceledException)
-        {
-            // User cancelled early; stitched result handled below if partial not returned
+            stitched = await _scrollCapture.CaptureScrollingRegionAsync(
+                region,
+                stopCts.Token,
+                discardCts.Token,
+                progress);
         }
         finally
         {
@@ -214,7 +215,7 @@ public sealed class CaptureCoordinator : IDisposable
 
         RestoreAppWindows(hiddenWindows);
 
-        if (stitched is not null)
+        if (stitched is not null && !discardCts.IsCancellationRequested)
         {
             using (stitched)
             {
